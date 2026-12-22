@@ -9,3 +9,5 @@ self.addEventListener('notificationclick', e => {
     return self.clients.openWindow('./');
   }));
 });
+self.addEventListener('push', e => { let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = {body: e.data ? e.data.text() : ''}; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Quarter Hour BTC', {body: d.body || 'New paper alert.', tag: d.tag || 'qhb', icon: 'icon-192.png', badge: 'icon-192.png'})); });
