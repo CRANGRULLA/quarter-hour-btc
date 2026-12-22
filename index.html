@@ -62,6 +62,9 @@ select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .sum .met .num{font-size:24px}
 button{font:600 15px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;cursor:pointer}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.alert{border-radius:12px;padding:12px 14px;margin:12px 0 0;background:var(--bg);border:2px solid var(--line)}
+.alert.on{border-color:var(--acc)}
+.alert b{font-family:Outfit,Inter,system-ui,sans-serif;font-size:20px;font-weight:600}
 footer{color:var(--soft);font-size:13px;padding-bottom:30px}
 @media(max-width:600px){table{font-size:13px}}
 </style>
@@ -114,6 +117,34 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
       <p class="note">At the middle of each window, this logs the lean and Kalshi's asking price for that side, then checks Kalshi's official result. Pretend P/L buys $10 of that side at that price and takes off Kalshi's standard trading fee. No real money, and it's kept only in this browser.</p>
     </section>
   </div>
+  <section>
+    <div class="row"><h2 style="margin:0">Paper alerts</h2><span class="note">Paper only. Nothing is bought or sold, and no alert is a sure thing.</span></div>
+    <div class="top2">
+      <div>
+        <div class="alert" id="alertBox" aria-live="assertive"><b id="alertTxt">No alert right now</b><div class="note" id="alertSub">&nbsp;</div><ul class="note" id="alertWhy" style="margin:8px 0 0;padding-left:18px"></ul></div>
+        <div class="row" style="margin:10px 0 0">
+          <label class="note">Buy alert when the gap after fees is at least
+            <select id="gapMin"><option value="0.05">5¢</option><option value="0.08" selected>8¢</option><option value="0.12">12¢</option><option value="0.2">20¢</option></select>
+          </label>
+          <button type="button" id="alertsOn">Turn on sound and notifications</button>
+        </div>
+        <p class="note"><b>Buy alert:</b> Kalshi's asking price for Up or Down is below the fair chance by at least the gap you pick, after Kalshi's fee, for 3 seconds in a row. None in the first minute or the last 90 seconds, and one open paper trade at a time.<br><b>Sell alert:</b> for an open paper trade, either the bid has caught up to within 1¢ of the fair chance (gap closed), or the fair chance has dropped 15 points or more below where it was at the buy (odds moved against it). With no sell alert, the trade is held to Kalshi's result.</p>
+      </div>
+      <div>
+        <h2>How the alerts have done</h2>
+        <table>
+          <thead><tr><th>Side</th><th class="r">Buy alerts</th><th class="r">Filled</th><th class="r">Made money</th><th class="r">Pretend P/L</th><th class="r">Per trade</th></tr></thead>
+          <tbody id="perf"></tbody>
+        </table>
+        <p class="note">Paper fills copy a real person reacting: 5 seconds after the alert, at the Kalshi ask for a buy or the bid for a sell, so the spread is paid. If the book shows fewer contracts than $10 needs, the fill is 1¢ worse. Kalshi's trading fee is taken off on each fill; holding to the result has no fee on the payout.</p>
+      </div>
+    </div>
+    <h2 style="margin-top:14px">Alert log</h2>
+    <div class="scroll" style="max-height:420px"><table>
+      <thead><tr><th>Time</th><th>Alert</th><th>Why</th><th class="r">Fill</th><th class="r">Pretend P/L</th></tr></thead>
+      <tbody id="alerts"><tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, the ones that lost too. Kept only in this browser.</td></tr></tbody>
+    </table></div>
+  </section>
   <div class="grid">
     <div>
       <section>
@@ -145,11 +176,12 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
         </div>
         <div class="bar" id="flow"></div>
         <p class="note" id="flowTxt">&nbsp;</p>
+        <div class="met" style="margin-bottom:10px"><small class="note">Unusual activity this window</small><ul id="unusual" style="margin:6px 0 0;padding-left:18px;font-size:14px"><li class="note">Waiting for trades…</li></ul></div>
         <div class="scroll"><table>
           <thead><tr><th>Time</th><th>Trade</th><th class="r">Price</th><th class="r">Contracts</th><th class="r">Amount</th></tr></thead>
           <tbody id="trades"><tr><td colspan="5" class="note">Loading…</td></tr></tbody>
         </table></div>
-        <p class="note">Kalshi doesn't show who placed a trade, only its size and side.</p>
+        <p class="note">Kalshi's public trades only say which way the person who took the trade ended up: toward Up or toward Down. Buying Down and selling Up show the same way, and Kalshi doesn't say whether a trade opened or closed someone's position, or who placed it.</p>
       </section>
       <section>
         <h2>Polymarket, for comparison</h2>
@@ -172,7 +204,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.3';
+const VERSION = '2026-12-22.5';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -233,7 +265,7 @@ async function loadKalshi() {
     const m = ms.find(m => c(m) === end) || ms.find(m => t(m) === st.start) || ms.find(m => t(m) <= now && c(m) > now);
     if (!m) { showErr('k', 'Kalshi has no open 15-minute Bitcoin market right now.'); return; }
     const n = v => v == null || v === '' ? NaN : +v;
-    st.k = {ticker: m.ticker, yb: n(m.yes_bid_dollars), ya: n(m.yes_ask_dollars), nb: n(m.no_bid_dollars), na: n(m.no_ask_dollars), last: n(m.last_price_dollars), vol: n(m.volume_fp ?? m.volume)};
+    st.k = {ticker: m.ticker, yb: n(m.yes_bid_dollars), ya: n(m.yes_ask_dollars), nb: n(m.no_bid_dollars), na: n(m.no_ask_dollars), last: n(m.last_price_dollars), vol: n(m.volume_fp ?? m.volume), yaSz: n(m.yes_ask_size_fp), ybSz: n(m.yes_bid_size_fp), at: Date.now() / 1000};
     if (m.floor_strike != null) setPtb(m.floor_strike, 'Kalshi target price', 3);
     showErr('k');
     drawKalshi(); drawTop(); drawPath();
@@ -322,12 +354,38 @@ function drawTrades() {
   const min = +$('min').value, t = st.trades.filter(x => x.amt >= min);
   const tb = $('trades');
   if (!t.length) tb.innerHTML = '<tr><td colspan="5" class="note">No trades this size yet in this window.</td></tr>';
-  else tb.innerHTML = t.slice(0, 60).map(x => `<tr><td>${esc(tms(x.t))}</td><td><span class="${x.yes ? 'up' : 'down'}">Bought ${x.yes ? 'Up' : 'Down'}</span></td><td class="r">${esc(pct(x.price))}</td><td class="r">${esc(Math.round(x.count).toLocaleString('en-US'))}</td><td class="r">${esc(usd(x.amt, 0))}</td></tr>`).join('');
+  const big = bigLine();
+  if (t.length) tb.innerHTML = t.slice(0, 60).map(x => `<tr><td>${esc(tms(x.t))}</td><td><span class="${x.yes ? 'up' : 'down'}">${x.yes ? 'Toward Up' : 'Toward Down'}</span>${x.amt >= big ? ' <b class="acc">Large</b>' : ''}</td><td class="r">${esc(pct(x.price))}</td><td class="r">${esc(Math.round(x.count).toLocaleString('en-US'))}</td><td class="r">${esc(usd(x.amt, 0))}</td></tr>`).join('');
   let up = 0, dn = 0;
   for (const x of t) x.yes ? up += x.amt : dn += x.amt;
   const tot = up + dn;
   $('flow').innerHTML = tot ? `<i style="width:${up / tot * 100}%;background:var(--up)"></i><i style="width:${dn / tot * 100}%;background:var(--down)"></i>` : '';
-  $('flowTxt').textContent = tot ? `Money in these trades on Up: ${usd(up, 0)} · on Down: ${usd(dn, 0)}` : ' ';
+  $('flowTxt').textContent = tot ? `Money in these trades toward Up: ${usd(up, 0)} · toward Down: ${usd(dn, 0)}` : ' ';
+  drawUnusual();
+}
+function median(v) { if (!v.length) return 0; const a = v.slice().sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+// A trade counts as large when it is $1,000 or more and at least 10 times the typical trade this window.
+function bigLine() { return Math.max(1000, 10 * median(st.trades.map(x => x.amt))); }
+function runs(minAmt) {
+  // Runs of 5 or more trades in a row toward the same side, each at least the picked size, all within 60 seconds.
+  const t = st.trades.filter(x => x.amt >= minAmt).slice().sort((a, b) => a.t - b.t), out = [];
+  let i = 0;
+  while (i < t.length) {
+    let j = i;
+    while (j + 1 < t.length && t[j + 1].yes === t[i].yes && t[j + 1].t - t[i].t <= 60) j++;
+    if (j - i + 1 >= 5) out.push({yes: t[i].yes, n: j - i + 1, from: t[i].t, to: t[j].t, amt: t.slice(i, j + 1).reduce((a, x) => a + x.amt, 0)});
+    i = j + 1;
+  }
+  return out;
+}
+function drawUnusual() {
+  const big = bigLine(), typ = median(st.trades.map(x => x.amt)), min = +$('min').value;
+  const larges = st.trades.filter(x => x.amt >= big).slice(0, 4);
+  const rs = runs(min).sort((a, b) => b.to - a.to).slice(0, 3);
+  const li = [];
+  for (const x of larges) li.push(`<li>Large trade <span class="${x.yes ? 'up' : 'down'}">toward ${x.yes ? 'Up' : 'Down'}</span>: ${esc(usd(x.amt, 0))} at ${esc(tms(x.t))}, about ${esc(Math.round(x.amt / (typ || 1)))}x the typical trade (${esc(usd(typ, 0))}).</li>`);
+  for (const r of rs) li.push(`<li>${esc(r.n)} trades in a row <span class="${r.yes ? 'up' : 'down'}">toward ${r.yes ? 'Up' : 'Down'}</span>, each ${esc(usd(min, 0))}+, ${esc(tms(r.from))} to ${esc(tms(r.to))}: ${esc(usd(r.amt, 0))} total.</li>`);
+  $('unusual').innerHTML = li.length ? li.join('') : '<li class="note">Nothing unusual yet. Large means $1,000+ and 10x the typical trade; a run means 5+ trades in a row toward one side within a minute.</li>';
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -522,6 +580,153 @@ function drawScore() {
 }
 $('clearScore').addEventListener('click', () => { if (confirm('Clear every window from this scorecard?')) { saveScore([]); drawScore(); } });
 
+// ---- Paper alerts: buy and sell, each with its reasons ----
+const AK = 'qhb-alerts-v2';
+const loadAl = () => { try { return JSON.parse(localStorage.getItem(AK)) || []; } catch { return []; } };
+const saveAl = a => { try { localStorage.setItem(AK, JSON.stringify(a.slice(-500))); } catch {} };
+const feeCents = (c, p) => Math.ceil(0.07 * c * p * (1 - p) * 100 - 1e-9) / 100;
+const NM = s => s === 'up' ? 'Up' : 'Down';
+let streak = {up: 0, down: 0}, soundOn = false, audioCtx = null;
+function beep(hi) {
+  if (!soundOn || !audioCtx) return;
+  try { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = hi ? 880 : 520; g.gain.value = 0.12; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.25); } catch {}
+}
+function notify(title, body) { try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, {body, tag: 'qhb'}); } catch {} }
+$('alertsOn').addEventListener('click', async () => {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); soundOn = true; } catch {}
+  let note = 'Sound on.';
+  if ('Notification' in window) { try { const r = await Notification.requestPermission(); note += r === 'granted' ? ' Notifications on.' : ' Notifications off in this browser.'; } catch {} }
+  else note += ' No notifications in this browser.';
+  $('alertsOn').textContent = note; beep(true);
+});
+function kFlow60() {
+  const now = Date.now() / 1000; let u = 0, d = 0;
+  for (const x of st.trades) if (now - x.t <= 60) x.yes ? u += x.amt : d += x.amt;
+  return {u, d};
+}
+function reasons(side, kind, extra) {
+  // The numbers behind an alert, written out so it can be checked.
+  const k = st.k, fair = fairUp(), fs = side === 'up' ? fair : 1 - fair, left = Math.max(0, st.start + W - Date.now() / 1000);
+  const f = flowNow(), kf = kFlow60();
+  const askP = side === 'up' ? k.ya : k.na, bidP = side === 'up' ? k.yb : k.nb;
+  const r = [];
+  r.push(`Fair chance of ${NM(side)}: ${Math.round(fs * 100)}%. Bitcoin ${usd(st.price)} is ${usd(Math.abs(st.price - st.ptb))} ${st.price >= st.ptb ? 'above' : 'below'} the price to beat ${usd(st.ptb)} with ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left.`);
+  if (kind === 'buy') r.push(`Kalshi asks ${pct(askP)} for ${NM(side)}. Gap ${Math.round((fs - askP) * 100)}¢, minus about ${(0.07 * askP * (1 - askP) * 100).toFixed(1)}¢ fee per contract = ${Math.round((fs - askP - 0.07 * askP * (1 - askP)) * 100)}¢. Your setting is ${Math.round(+$('gapMin').value * 100)}¢.`);
+  else r.push(`Kalshi bid for ${NM(side)}: ${pct(bidP)}. ${extra}`);
+  if (f) { const tot = f.b + f.s; r.push(`Coinbase last ${f.span >= 59 ? 'minute' : Math.round(f.span) + 's'}: buyers ${tot ? Math.round(f.b / tot * 100) : 50}% of volume` + (st.hour ? `, buying ${(f.bRate / (st.hour.avgVol / 2)).toFixed(1)}x and selling ${(f.sRate / (st.hour.avgVol / 2)).toFixed(1)}x the usual pace.` : '.')); }
+  if (kf.u + kf.d > 0) r.push(`Kalshi money in the last minute: ${usd(kf.u, 0)} toward Up, ${usd(kf.d, 0)} toward Down.`);
+  r.push('The fair chance is an estimate from recent price swings. It can be wrong, and Kalshi settles on a different Bitcoin index than Coinbase.');
+  return r;
+}
+function fillPrice(side, kind, c) {
+  // Buy at the ask, sell at the bid. If the book shows fewer contracts than needed, 1¢ worse.
+  const k = st.k;
+  if (kind === 'buy') { const p = side === 'up' ? k.ya : k.na, sz = side === 'up' ? k.yaSz : k.ybSz; return {p: Math.min(0.99, p + (isNaN(sz) || sz < c ? 0.01 : 0)), thin: isNaN(sz) || sz < c}; }
+  const p = side === 'up' ? k.yb : k.nb, sz = side === 'up' ? k.ybSz : k.yaSz; return {p: Math.max(0.01, p - (isNaN(sz) || sz < c ? 0.01 : 0)), thin: isNaN(sz) || sz < c};
+}
+function alPL(e) {
+  if (e.inP == null) return null;
+  const c = 10 / e.inP, feeIn = feeCents(c, e.inP);
+  if (e.outP != null) return c * e.outP - feeCents(c, e.outP) - 10 - feeIn;
+  if (e.result === 'yes' || e.result === 'no') return ((e.side === 'up') === (e.result === 'yes') ? c : 0) - 10 - feeIn;
+  return null;
+}
+let lastShown = '';
+function showAlert(t, sub, why, on) {
+  const key = t + sub + why.join('|'); if (key === lastShown) return; lastShown = key;
+  $('alertTxt').textContent = t; $('alertSub').textContent = sub;
+  $('alertWhy').innerHTML = why.map(x => `<li>${esc(x)}</li>`).join('');
+  $('alertBox').className = 'alert' + (on ? ' on' : '');
+}
+function alertsTick() {
+  const now = Date.now() / 1000, left = st.start + W - now, k = st.k, a = loadAl();
+  let changed = false;
+  // Trades from an earlier window that never got a sell fill are held to Kalshi's result.
+  for (const e of a) if (e.start !== st.start && e.outP == null && !e.held && !e.missed) { if (e.inP == null) e.missed = true; else e.held = true; changed = true; }
+  const fair = fairUp();
+  const fresh = k && now - k.at < 15 && st.ptbRank >= 3 && fair != null && st.hour && st.price != null;
+  if (!fresh) { if (changed) { saveAl(a); drawAlerts(); } showAlert('Alerts are waiting for data', 'They need the Kalshi market, its target price, and Coinbase prices.', [], false); return; }
+  const cur = a.find(e => e.start === st.start && e.outP == null && !e.held && !e.missed);
+  // Paper fills 5 seconds after an alert, at the price showing then.
+  if (cur && cur.inP == null && now - cur.buyT >= 5 && k.at >= cur.buyT + 5) {
+    const fp = fillPrice(cur.side, 'buy', 10 / (cur.side === 'up' ? k.ya : k.na));
+    cur.inP = fp.p; cur.inThin = fp.thin; cur.inT = now; changed = true;
+  }
+  if (cur && cur.sellT && cur.outP == null && now - cur.sellT >= 5 && k.at >= cur.sellT + 5) {
+    const fp = fillPrice(cur.side, 'sell', 10 / cur.inP);
+    cur.outP = fp.p; cur.outThin = fp.thin; cur.outT = now; changed = true;
+  }
+  const fs = side => side === 'up' ? fair : 1 - fair;
+  if (cur && cur.inP != null && !cur.sellT) {
+    const b = cur.side === 'up' ? k.yb : k.nb, gap = fs(cur.side) - b;
+    let why = null;
+    if (!isNaN(b) && b > 0 && gap <= 0.01) why = `Gap closed: the bid is within 1¢ of the fair chance (gap ${Math.round(gap * 100)}¢).`;
+    else if (fs(cur.side) <= cur.fairIn - 0.15) why = `Odds moved against it: the fair chance fell from ${Math.round(cur.fairIn * 100)}% at the buy to ${Math.round(fs(cur.side) * 100)}%.`;
+    if (why) {
+      cur.sellT = now; cur.sellWhy = reasons(cur.side, 'sell', why); changed = true;
+      showAlert(`Sell alert: ${NM(cur.side)} (paper)`, `${why} Paper sell fills at the bid in 5 seconds. Not a sure thing.`, cur.sellWhy, true);
+      beep(false); notify(`Sell alert: ${NM(cur.side)} (paper)`, why);
+    } else showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, `Fair chance ${Math.round(fs(cur.side) * 100)}%, bid ${pct(b)}. A sell alert shows if the gap closes or the odds move 15 points against it.`, [], true);
+  } else if (!cur) {
+    const done = new Set(a.filter(e => e.start === st.start).map(e => e.side));
+    const gapMin = +$('gapMin').value;
+    let fired = false;
+    for (const side of ['up', 'down']) {
+      const p = side === 'up' ? k.ya : k.na, edge = fs(side) - p - 0.07 * p * (1 - p);
+      const ok = !done.has(side) && left > 90 && left < W - 60 && p > 0.03 && p < 0.97 && edge >= gapMin;
+      streak[side] = ok ? streak[side] + 1 : 0;
+      if (streak[side] >= 3 && !fired) {
+        fired = true; streak = {up: 0, down: 0};
+        const why = reasons(side, 'buy');
+        a.push({id: Math.round(now * 1000), start: st.start, side, buyT: now, askAtAlert: p, fairIn: +fs(side).toFixed(3), buyWhy: why, inP: null, sellT: null, outP: null, held: false, missed: false, result: null});
+        changed = true;
+        showAlert(`Buy alert: ${NM(side)} (paper)`, `Kalshi's ${NM(side)} price looks low against the fair chance. Paper buy fills at the ask in 5 seconds. Not a sure thing.`, why, true);
+        beep(true); notify(`Buy alert: ${NM(side)} (paper)`, `Kalshi ${pct(p)} vs fair ${Math.round(fs(side) * 100)}%`);
+      }
+    }
+    if (!fired) showAlert('No alert right now', `A buy alert shows when Up or Down is at least ${Math.round(gapMin * 100)}¢ below the fair chance after fees for 3 seconds.`, [], false);
+  }
+  if (changed) { saveAl(a); drawAlerts(); }
+}
+async function resolveAlerts() {
+  const a = loadAl(), now = Date.now() / 1000;
+  let changed = false, n = 0;
+  for (const e of a) {
+    if (!e.held || e.result || now < e.start + W + 20 || n >= 4) continue;
+    n++;
+    try {
+      const end = e.start + W;
+      const d = await getJSON(`${KAL}/markets?series_ticker=KXBTC15M&min_close_ts=${end - 1}&max_close_ts=${end + 1}`);
+      const m = (d.markets || []).find(m => Date.parse(m.close_time) / 1000 === end);
+      if (m && (m.result === 'yes' || m.result === 'no')) { e.result = m.result; changed = true; }
+      else if (now > end + 86400) { e.result = 'unknown'; changed = true; }
+    } catch {}
+  }
+  if (changed) { saveAl(a); drawAlerts(); }
+}
+function drawAlerts() {
+  const all = loadAl();
+  const row = (label, list) => {
+    const filled = list.filter(e => e.inP != null), pls = filled.map(alPL).filter(v => v != null), tot = pls.reduce((x, y) => x + y, 0), wins = pls.filter(v => v > 0).length;
+    const m = v => (v >= 0 ? '+' : '−') + usd(Math.abs(v));
+    return `<tr><td>${label}</td><td class="r">${list.length}</td><td class="r">${filled.length}</td><td class="r">${pls.length ? `${wins} of ${pls.length}` : '—'}</td><td class="r ${pls.length ? (tot >= 0 ? 'up' : 'down') : ''}">${pls.length ? m(tot) : '—'}</td><td class="r">${pls.length ? m(tot / pls.length) : '—'}</td></tr>`;
+  };
+  $('perf').innerHTML = row('<span class="up">BTC Up</span>', all.filter(e => e.side === 'up')) + row('<span class="down">BTC Down</span>', all.filter(e => e.side === 'down')) + row('<b>All</b>', all);
+  const tb = $('alerts');
+  if (!all.length) { tb.innerHTML = '<tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, the ones that lost too. Kept only in this browser.</td></tr>'; return; }
+  const rows = [];
+  for (const e of all.slice().reverse().slice(0, 80)) {
+    const nm = NM(e.side), pl = alPL(e);
+    const plTxt = pl == null ? '—' : (pl >= 0 ? '+' : '−') + usd(Math.abs(pl));
+    const plCls = pl == null ? '' : pl >= 0 ? 'up' : 'down';
+    if (e.sellT) rows.push(`<tr><td>${esc(tms(e.sellT))}</td><td><b>Sell</b> <span class="${e.side}">${nm}</span></td><td><ul class="note" style="margin:0;padding-left:16px">${(e.sellWhy || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></td><td class="r">${e.outP != null ? esc(pct(e.outP)) + (e.outThin ? ' <span class="note">thin</span>' : '') : e.held ? '<span class="note">not filled before close, held to end</span>' : '<span class="note">pending</span>'}</td><td class="r ${plCls}">${esc(plTxt)}</td></tr>`);
+    else if (e.held) rows.push(`<tr><td>${esc(tm(e.start + W))}</td><td><b>Held to end</b> <span class="${e.side}">${nm}</span></td><td class="note">No sell alert before the window closed. ${e.result === 'yes' || e.result === 'no' ? `Kalshi result: ${e.result === 'yes' ? 'Up' : 'Down'}.` : e.result === 'unknown' ? 'No result found.' : 'Waiting for Kalshi\'s result.'}</td><td class="r">${e.result === 'yes' || e.result === 'no' ? ((e.side === 'up') === (e.result === 'yes') ? '$1.00' : '$0.00') : '—'}</td><td class="r ${plCls}">${esc(plTxt)}</td></tr>`);
+    rows.push(`<tr><td>${esc(tms(e.buyT))}</td><td><b>Buy</b> <span class="${e.side}">${nm}</span></td><td><ul class="note" style="margin:0;padding-left:16px">${(e.buyWhy || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></td><td class="r">${e.inP != null ? esc(pct(e.inP)) + (e.inThin ? ' <span class="note">thin</span>' : '') : e.missed ? '<span class="note">not filled</span>' : '<span class="note">pending</span>'}</td><td class="r">${e.sellT || e.held ? '' : esc(plTxt)}</td></tr>`);
+  }
+  tb.innerHTML = rows.join('');
+}
+$('clearScore').addEventListener('click', () => { if (confirm('Also clear the alert log?')) { saveAl([]); drawAlerts(); } });
+
 function newWindow() {
   st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = []; st.seen = new Set(); st.tLast = 0;
   $('win').textContent = `Window ${tm(st.start)} to ${tm(st.start + W)}`;
@@ -553,7 +758,8 @@ async function checkVersion() {
 setInterval(checkVersion, 60000); checkVersion();
 setInterval(loadHour, 60000);
 setInterval(loadFlow, 2000);
-setInterval(() => { drawLean(); snapshot(); }, 1000);
+setInterval(() => { drawLean(); snapshot(); alertsTick(); }, 1000);
+drawAlerts(); resolveAlerts(); setInterval(resolveAlerts, 30000);
 setInterval(resolveScore, 30000);
 }
 </script>
