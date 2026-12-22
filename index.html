@@ -67,7 +67,8 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .alert b{font-family:Outfit,Inter,system-ui,sans-serif;font-size:20px;font-weight:600}
 [hidden]{display:none!important}
 header{padding:14px 0 16px}
-.hero{gap:10px;margin-top:12px}
+.hero{gap:10px;margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px){.hero{gap:6px}.stat{padding:8px 10px}.stat .num{font-size:20px}.stat .sub{font-size:12px}.stat small{font-size:12px}header h1{font-size:24px}#win{font-size:13px}}
 .stat{padding:10px 14px}
 .stat .num{font-size:clamp(26px,5vw,38px)}
 .now{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px}
@@ -113,10 +114,10 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
       <div class="alert" id="alertBox" aria-live="assertive">
         <b id="alertTxt">No alert right now</b>
         <div class="note" id="alertSub">&nbsp;</div>
-        <details class="why"><summary>Why</summary><ul class="note" id="alertWhy"></ul></details>
+        <details class="why" hidden><summary>Why</summary><ul class="note" id="alertWhy"></ul></details>
       </div>
       <div class="pl">
-        <div class="met"><small class="note">Open trade, if sold now</small><div class="num" id="plOpen">None open</div><div class="note" id="plOpenSub">&nbsp;</div></div>
+        <div class="met"><small class="note">Open trade</small><div class="num" id="plOpen">None open</div><div class="note" id="plOpenSub">&nbsp;</div></div>
         <div class="met"><small class="note">Today</small><div class="num" id="plToday">$0.00</div><div class="note" id="plTodaySub">&nbsp;</div></div>
         <div class="met"><small class="note">All time</small><div class="num" id="plAll">$0.00</div><div class="note" id="plAllSub">&nbsp;</div></div>
       </div>
@@ -524,7 +525,7 @@ function drawPath() {
   const nowT = Math.min(Date.now() / 1000, st.start + W);
   if (st.price != null && pts.length && nowT > pts[pts.length - 1].t) pts.push({t: nowT, v: st.price});
   const note = $('pathNote');
-  if (note) note.textContent = 'Orange line: price to beat. The line is the Coinbase price for each second' + (keys.length && first > st.start + 5 ? `, from ${tms(first)}; before that, one point a minute.` : '.');
+  if (note) note.textContent = 'Orange line: price to beat. One point per second' + (keys.length && first > st.start + 5 ? ` from ${tms(first)}, one per minute before.` : '.');
   if (!pts.length) { svg.innerHTML = svgText(w / 2, h / 2, 'Waiting for prices…', 'middle'); return; }
   const vals = pts.map(p => p.v).concat(st.ptb ?? []);
   let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.15, 5); lo -= pad; hi += pad;
@@ -805,7 +806,7 @@ function drawLivePL() {
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const show = (id, list, extra) => {
     const tot = list.reduce((x, y) => x + y.pl, 0), wins = list.filter(x => x.pl > 0).length;
-    $(id).textContent = m$(tot); $(id).className = 'num ' + (list.length ? (tot >= 0 ? 'up' : 'down') : '');
+    $(id).textContent = list.length ? m$(tot) : '$0.00'; $(id).className = 'num ' + (list.length ? (tot >= 0 ? 'up' : 'down') : '');
     $(id + 'Sub').textContent = list.length ? `${list.length} trade${list.length === 1 ? '' : 's'}, ${wins} won${extra}` : 'No trades yet';
   };
   show('plToday', fin.filter(x => x.t * 1000 >= day.getTime()), '');
