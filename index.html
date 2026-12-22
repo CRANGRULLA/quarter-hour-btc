@@ -148,9 +148,9 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
   <div class="grid">
     <div>
       <section>
-        <h2>This window, minute by minute</h2>
+        <h2>This window, second by second</h2>
         <svg id="path" height="240" role="img" aria-label="Bitcoin price during this 15-minute window against the price to beat"></svg>
-        <p class="note">Orange line: price to beat. Each dot is one minute of Coinbase prices.</p>
+        <p class="note" id="pathNote">Orange line: price to beat. The line is the Coinbase price for each second.</p>
       </section>
       <section>
         <h2>Last 16 windows</h2>
@@ -204,7 +204,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.5';
+const VERSION = '2026-12-22.6';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -212,7 +212,7 @@ const pct = p => p == null || isNaN(p) ? '…' : Math.round(p * 100) + '¢';
 const tm = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 const tms = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit'});
 const errs = {};
-const st = {start: 0, price: null, ptb: null, ptbFrom: '', ptbRank: 0, k: null, pm: null, pmPtb: null, mins: [], candles: [], trades: [], seen: new Set(), tLast: 0, cbt: new Map(), hour: null, lean: null};
+const st = {start: 0, price: null, ptb: null, ptbFrom: '', ptbRank: 0, k: null, pm: null, pmPtb: null, mins: [], candles: [], trades: [], seen: new Set(), tLast: 0, cbt: new Map(), hour: null, lean: null, secs: new Map(), ws: null, wsOk: false, backTo: null};
 
 function showErr(key, msg) {
   if (msg) errs[key] = msg; else delete errs[key];
@@ -231,7 +231,7 @@ const winStart = () => { const t = Math.floor(Date.now() / 1000); return t - t %
 async function loadPrice() {
   try {
     const d = await getJSON(CB + '/ticker');
-    st.price = +d.price;
+    st.price = +d.price; addSec(Date.now() / 1000, st.price);
     showErr('cb');
     drawTop(); drawLean();
   } catch (e) { showErr('cb', 'Could not reach Coinbase for the live price (' + e.message + ').'); }
@@ -388,13 +388,71 @@ function drawUnusual() {
   $('unusual').innerHTML = li.length ? li.join('') : '<li class="note">Nothing unusual yet. Large means $1,000+ and 10x the typical trade; a run means 5+ trades in a row toward one side within a minute.</li>';
 }
 
+// ---- Second-by-second prices ----
+// Each second keeps the last Coinbase trade in it. Live ticks come over Coinbase's public websocket;
+// earlier seconds of the window are filled in from Coinbase's public trade history.
+function addSec(t, price, id) {
+  if (!(price > 0) || t < st.start || t > st.start + W) return;
+  const k = Math.floor(t), o = st.secs.get(k);
+  if (!o || id == null || o.id == null || id >= o.id) st.secs.set(k, {p: price, id: id ?? (o ? o.id : null)});
+}
+function openWS() {
+  if (!('WebSocket' in window)) return;
+  try {
+    const ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+    st.ws = ws;
+    ws.onopen = () => ws.send(JSON.stringify({type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker']}));
+    ws.onmessage = ev => {
+      const m = parse(ev.data);
+      if (!m || m.type !== 'ticker' || m.product_id !== 'BTC-USD') return;
+      st.wsOk = true;
+      const t = Date.parse(m.time) / 1000 || Date.now() / 1000, p = +m.price;
+      if (p > 0) { st.price = p; addSec(t, p, m.trade_id); }
+    };
+    ws.onclose = () => { st.wsOk = false; st.ws = null; setTimeout(openWS, 5000); };
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  } catch {}
+}
+let backBusy = false;
+async function backfillSecs() {
+  // Pages back through Coinbase's public trades to the start of the window, at most 25 pages.
+  if (backBusy) return; backBusy = true;
+  const start = st.start;
+  try {
+    let after = null;
+    for (let i = 0; i < 25 && start === st.start; i++) {
+      const rows = await getJSON(CB + '/trades?limit=1000' + (after ? '&after=' + after : ''));
+      if (!rows.length) break;
+      let minId = Infinity, minT = Infinity;
+      for (const r of rows) { const t = Date.parse(r.time) / 1000; addSec(t, +r.price, r.trade_id); if (r.trade_id < minId) minId = r.trade_id; if (t < minT) minT = t; }
+      st.backTo = minT;
+      if (minT <= start || (after != null && minId >= after)) break;
+      after = minId;
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch {}
+  backBusy = false;
+  drawPath();
+}
+
 const NS = 'http://www.w3.org/2000/svg';
 function svgText(x, y, txt, anchor = 'start', cls = 'note') { return `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="12" fill="currentColor" class="${cls}">${esc(txt)}</text>`; }
 function drawPath() {
   const svg = $('path'), w = svg.clientWidth || 600, h = 240, pl = 8, pr = 74, pt = 14, pb = 24;
-  const pts = st.mins.map(m => ({t: m.t + 60, v: m.cl}));
-  if (st.mins.length) pts.unshift({t: st.start, v: st.mins[0].op});
-  if (st.price != null && pts.length) pts.push({t: Math.min(Date.now() / 1000, st.start + W), v: st.price});
+  if (document.hidden) return;
+  // Seconds we have a price for; before the first of them, fall back to minute closes.
+  const keys = [...st.secs.keys()].sort((a, b) => a - b);
+  const first = keys.length ? keys[0] : Infinity;
+  const pts = [];
+  if (st.mins.length && first > st.start + 1) {
+    pts.push({t: st.start, v: st.mins[0].op});
+    for (const m of st.mins) if (m.t + 60 < first) pts.push({t: m.t + 60, v: m.cl});
+  }
+  for (const k of keys) pts.push({t: k, v: st.secs.get(k).p});
+  const nowT = Math.min(Date.now() / 1000, st.start + W);
+  if (st.price != null && pts.length && nowT > pts[pts.length - 1].t) pts.push({t: nowT, v: st.price});
+  const note = $('pathNote');
+  if (note) note.textContent = 'Orange line: price to beat. The line is the Coinbase price for each second' + (keys.length && first > st.start + 5 ? `, from ${tms(first)}; before that, one point a minute.` : '.');
   if (!pts.length) { svg.innerHTML = svgText(w / 2, h / 2, 'Waiting for prices…', 'middle'); return; }
   const vals = pts.map(p => p.v).concat(st.ptb ?? []);
   let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.15, 5); lo -= pad; hi += pad;
@@ -404,7 +462,7 @@ function drawPath() {
   if (st.ptb != null) out += `<line x1="${pl}" x2="${w - pr}" y1="${Y(st.ptb)}" y2="${Y(st.ptb)}" stroke="#ff7a1a" stroke-width="2" stroke-dasharray="6 4"/>` + svgText(w - pr + 6, Y(st.ptb) + 4, usd(st.ptb, 0), 'start', 'acc');
   const last = pts[pts.length - 1], col = st.ptb == null || last.v >= st.ptb ? 'var(--up)' : 'var(--down)';
   out += `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${pts.map(p => X(p.t).toFixed(1) + ',' + Y(p.v).toFixed(1)).join(' ')}"/>`;
-  out += pts.map(p => `<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="2.5" fill="${col}"/>`).join('');
+  out += `<circle cx="${X(last.t).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="4" fill="${col}"/>`;
   out += svgText(Math.min(X(last.t) + 6, w - pr + 6), Y(last.v) - 8, usd(last.v, 0), 'start', '');
   svg.innerHTML = out;
 }
@@ -463,6 +521,7 @@ async function loadFlow() {
       if (st.cbt.has(r.trade_id)) continue;
       // Coinbase lists the resting (maker) side: "sell" means a buyer took it, "buy" means a seller did.
       st.cbt.set(r.trade_id, {t: Date.parse(r.time) / 1000, size: +r.size, buy: r.side === 'sell'});
+      addSec(Date.parse(r.time) / 1000, +r.price, r.trade_id);
     }
     const cut = Date.now() / 1000 - 180;
     for (const [id, x] of st.cbt) if (x.t < cut) st.cbt.delete(id);
@@ -728,24 +787,26 @@ function drawAlerts() {
 $('clearScore').addEventListener('click', () => { if (confirm('Also clear the alert log?')) { saveAl([]); drawAlerts(); } });
 
 function newWindow() {
-  st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = []; st.seen = new Set(); st.tLast = 0;
+  st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = []; st.seen = new Set(); st.tLast = 0; st.secs = new Map(); st.backTo = null;
   $('win').textContent = `Window ${tm(st.start)} to ${tm(st.start + W)}`;
   ['kUp', 'kDn', 'pUp', 'pDn'].forEach(id => $(id).textContent = '…');
   $('trades').innerHTML = '<tr><td colspan="5" class="note">Loading…</td></tr>';
   tick();
   loadPrice(); loadMinutes(); loadCandles(); loadKalshi().then(loadKTrades); loadPoly(); drawLean();
+  setTimeout(backfillSecs, 1500);
 }
 
 $('min').addEventListener('change', drawTrades);
 new ResizeObserver(() => { drawPath(); drawCandles(); }).observe($('path'));
 newWindow();
 setInterval(tick, 250);
-setInterval(loadPrice, 3000);
+setInterval(() => { if (!st.wsOk) loadPrice(); else { drawTop(); } }, 1000);
+openWS();
 setInterval(loadMinutes, 30000);
 setInterval(loadCandles, 60000);
 setInterval(() => loadKalshi().then(loadKTrades), 5000);
 setInterval(loadPoly, 15000);
-setInterval(drawPath, 3000);
+setInterval(drawPath, 1000);
 loadHour(); loadFlow(); drawScore(); resolveScore();
 $('ver').textContent = 'Version ' + VERSION + '.';
 // GitHub Pages caches the page for a few minutes, so check a small file for a newer version and reload when there is one.
