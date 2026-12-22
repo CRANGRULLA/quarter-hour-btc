@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="theme-color" content="#4fb3e8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="QH BTC">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Quarter Hour BTC</title>
 <meta name="claude:search" content="A free live dashboard for 15-minute Bitcoin up or down windows. It shows the live Bitcoin price, a countdown to the end of the window, the starting price to beat, Kalshi's Up and Down odds, the biggest Kalshi trades in the window and Polymarket's odds for comparison. A live lean panel shows Coinbase buyers versus sellers, buying and selling speed versus the last hour, a fair chance of Up next to Kalshi's price, and a scorecard that tracks how often the lean was right with a pretend $10 per window after fees. Sky blue and orange, with a minute-by-minute price chart and recent 15-minute candles.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -87,6 +95,27 @@ details.why ul{margin:4px 0 0;padding-left:18px}
 .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 footer{color:var(--soft);font-size:13px;padding-bottom:30px}
 @media(max-width:600px){table{font-size:13px}}
+/* Phone and home-screen app */
+header{padding-top:max(14px,env(safe-area-inset-top))}
+.wrap{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+footer{padding-bottom:max(30px,env(safe-area-inset-bottom))}
+html{-webkit-text-size-adjust:100%}
+button,summary,select{touch-action:manipulation}
+@media(max-width:600px){
+  .wrap{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  header .top{flex-wrap:nowrap;align-items:center}
+  .odds{gap:8px}.odd .num{font-size:30px}
+  .alert{padding:10px 12px}.alert b{font-size:18px}
+  .pl{gap:6px}.pl .met{padding:8px}.pl .num{font-size:18px}.pl small{font-size:12px}
+  #path{height:200px}
+  .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;margin:0 0 10px}
+  .tabs button{padding:8px 2px;font-size:13px;min-height:48px;border-radius:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  select{font-size:16px;min-height:44px}
+  summary{min-height:44px;display:flex;align-items:center}
+  .scroll{-webkit-overflow-scrolling:touch}
+  #alertsOn{width:100%;margin-top:8px}
+}
+@media(max-width:360px){.tabs button{font-size:12px}.odd .num{font-size:26px}}
 </style>
 </head>
 <body>
@@ -271,6 +300,7 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.13: phone version only.</b> The page can be added to a phone's home screen as an app, and the phone layout has bigger buttons and tabs. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.10 and .11: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
     </ul>
@@ -286,7 +316,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.12';
+const VERSION = '2026-12-22.13';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -520,7 +550,7 @@ async function backfillSecs() {
 const NS = 'http://www.w3.org/2000/svg';
 function svgText(x, y, txt, anchor = 'start', cls = 'note') { return `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="12" fill="currentColor" class="${cls}">${esc(txt)}</text>`; }
 function drawPath() {
-  const svg = $('path'), w = svg.clientWidth || 600, h = 240, pl = 8, pr = 74, pt = 14, pb = 24;
+  const svg = $('path'), w = svg.clientWidth || 600, h = svg.clientHeight || 240, pl = 8, pr = 74, pt = 14, pb = 24;
   if (document.hidden) return;
   // Seconds we have a price for; before the first of them, fall back to minute closes.
   const keys = [...st.secs.keys()].sort((a, b) => a - b);
@@ -1223,8 +1253,13 @@ function openTab(id) {
   for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== id;
   try { localStorage.setItem('qhb-tab', id || ''); } catch {}
   if (id === 'tMarket') drawCandles();
+  return id;
 }
-for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => openTab(b.getAttribute('aria-selected') === 'true' ? '' : b.dataset.tab));
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => {
+  const id = openTab(b.getAttribute('aria-selected') === 'true' ? '' : b.dataset.tab);
+  // On a phone, bring the opened tab into view so it doesn't open off screen.
+  if (id && matchMedia('(max-width:600px)').matches) b.closest('.tabs').scrollIntoView({behavior: 'smooth', block: 'start'});
+});
 try { const t = localStorage.getItem('qhb-tab'); if (t && document.getElementById(t)) openTab(t); } catch {}
 
 // GitHub Pages caches the page for a few minutes, so check a small file for a newer version and reload when there is one.
