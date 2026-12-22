@@ -156,6 +156,19 @@ button,summary,select{touch-action:manipulation}
         <button type="button" id="alertsOn">Turn on alerts</button>
         <span class="note" id="alertsState" aria-live="polite"></span>
       </div>
+      <details id="syncBox">
+        <summary id="syncSum">Same trades and alerts on all your devices: off</summary>
+        <p class="note" id="syncState">Off. Each device keeps its own paper trades and alerts.</p>
+        <label class="note" for="syncKey" style="display:block">Your sync key, the one you saved as SYNC_KEY in Cloudflare</label>
+        <input id="syncKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;font:16px Inter,system-ui,sans-serif;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);margin:4px 0 8px">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button type="button" id="syncOn">Connect this device</button>
+          <button type="button" id="syncTest" hidden>Send a test alert</button>
+          <button type="button" id="syncOff" hidden>Disconnect</button>
+        </div>
+      </details>
+      <div>
+      </div>
     </section>
     <section class="nowR">
       <h2>This window</h2>
@@ -301,6 +314,7 @@ button,summary,select{touch-action:manipulation}
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.15: shared checker, at your request.</b> When a device is connected with your sync key, your Cloudflare relay makes the paper trades instead of the page, so every device shows the same list, and it sends phone alerts with the app closed. Same rules v2 buy and sell math and the same gap setting. What differs: the relay checks once a minute instead of every second; a buy needs the gap to hold on 3 checks 2 seconds apart (the page uses 3 one-second checks); fills are still checked 5 seconds after the alert. It uses Coinbase prices like the page, and Kraken only if Coinbase can't be reached from Cloudflare, and each trade says which. Shared trades are marked "relay" in the log. Devices that aren't connected work as before.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.14: alert delivery only.</b> A Turn on alerts button and a line that shows whether alerts are on for this device, and notifications that work in the iPhone home-screen app. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.13: phone version only.</b> The page can be added to a phone's home screen as an app, and the phone layout has bigger buttons and tabs. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
@@ -318,7 +332,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.14';
+const VERSION = '2026-12-22.15';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -755,8 +769,11 @@ $('clearScore').addEventListener('click', () => { if (confirm('Clear every windo
 
 // ---- Paper alerts: buy and sell, each with its reasons ----
 const AK = 'qhb-alerts-v2';
-const loadAl = () => { try { return JSON.parse(localStorage.getItem(AK)) || []; } catch { return []; } };
-const saveAl = a => { try { localStorage.setItem(AK, JSON.stringify(a.slice(-500))); } catch {} };
+// When this device is connected to your relay, the paper trades come from there, the same on every device.
+const SYNC = {key: (() => { try { return localStorage.getItem('qhb-sync-key') || ''; } catch { return ''; } })(), state: null, list: [], err: '', pushOn: false, seen: null, vapid: ''};
+const synced = () => !!(SYNC.key && SYNC.state);
+const loadAl = () => { if (synced()) return SYNC.list; try { return JSON.parse(localStorage.getItem(AK)) || []; } catch { return []; } };
+const saveAl = a => { if (synced()) return; try { localStorage.setItem(AK, JSON.stringify(a.slice(-500))); } catch {} };
 const feeCents = (c, p) => Math.ceil(0.07 * c * p * (1 - p) * 100 - 1e-9) / 100;
 const NM = s => s === 'up' ? 'Up' : 'Down';
 let streak = {up: 0, down: 0}, soundOn = false, audioCtx = null;
@@ -780,7 +797,8 @@ async function notify(title, body) {
 function drawAlertsState() {
   const has = 'Notification' in window, perm = has ? Notification.permission : 'none';
   let t;
-  if (isIOS && !isStandalone()) t = 'On iPhone, notifications only work from the home-screen app. Add this page to your home screen, open it from there, then tap Turn on alerts.';
+  if (typeof SYNC !== 'undefined' && synced() && SYNC.pushOn) t = 'Alerts on this device come from your relay once a minute, even with the app closed.';
+  else if (isIOS && !isStandalone()) t = 'On iPhone, notifications only work from the home-screen app. Add this page to your home screen, open it from there, then tap Turn on alerts.';
   else if (!has) t = 'This browser can\'t show notifications. Sound alerts still work while the page is open.';
   else if (perm === 'granted') t = `Alerts on this device: notifications on, sound ${soundOn ? 'on' : 'off until you tap the button'}.` + (isIOS ? ' They only come while the app is open on screen.' : ' They only come while this page is open.');
   else if (perm === 'denied') t = isIOS ? 'Notifications are blocked for this app. Turn them on in Settings > Notifications > QH BTC, then tap the button again.' : 'Notifications are blocked for this site in your browser settings. Sound alerts still work.';
@@ -879,6 +897,7 @@ function drawLivePL() {
   show('plAll', fin, v1n ? ` (${v1n} on first rules)` : '');
 }
 function alertsTick() {
+  if (synced()) return sharedTick();
   const now = Date.now() / 1000, left = st.start + W - now, k = st.k, a = loadAl();
   let changed = false;
   // Trades from an earlier window: an unfilled buy is "not filled"; a filled one with no sell is held to Kalshi's result.
@@ -951,6 +970,7 @@ function alertsTick() {
   if (changed) { saveAl(a); drawAlerts(); }
 }
 async function resolveAlerts() {
+  if (synced()) return; // your relay looks up Kalshi's results itself
   const a = loadAl(), now = Date.now() / 1000;
   let changed = false, n = 0;
   for (const e of a) {
@@ -977,10 +997,10 @@ function drawAlerts() {
   const v1pl = v1.map(alPL).filter(v => v != null);
   $('perfNote').textContent = (bs.length ? `Where the money went (rules v2, ${bs.length} finished): price move ${m$(sum('move'))}, fill delay ${m$(-sum('delay'))}, spread ${m$(-sum('spread'))}, Kalshi fees ${m$(-sum('fees'))}. ` : '') + (v1.length ? `First rules (v1): ${v1.length} alert${v1.length > 1 ? 's' : ''}, ${v1pl.length} finished, pretend P/L ${v1pl.length ? m$(v1pl.reduce((x, y) => x + y, 0)) : '—'}.` : '');
   const tb = $('alerts');
-  if (!all.length) { tb.innerHTML = '<tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, the ones that lost too. Kept only in this browser.</td></tr>'; return; }
+  if (!all.length) { tb.innerHTML = `<tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, the ones that lost too. ${synced() ? 'Shared by your relay with all your devices.' : 'Kept only in this browser.'}</td></tr>`; return; }
   const ev = [], ul = w => `<ul class="note" style="margin:0;padding-left:16px">${(w || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
   for (const e of all.slice(-120)) {
-    const nm = `<span class="${e.side}">${NM(e.side)}</span>`, tag = ` <span class="note">rules ${e.rules === 'v2' ? 'v2' : 'v1'}</span>`, pl = alPL(e), b = brk(e);
+    const nm = `<span class="${e.side}">${NM(e.side)}</span>`, tag = ` <span class="note">rules ${e.rules === 'v2' ? 'v2' : 'v1'}${e.src === 'shared' ? ', relay' : ''}</span>`, pl = alPL(e), b = brk(e);
     const plTxt = pl == null ? '—' : m$(pl), plCls = pl == null ? '' : pl >= 0 ? 'up' : 'down';
     const plCell = `<td class="r ${plCls}">${esc(plTxt)}${b ? `<div class="note" style="font-weight:400">${esc(brkTxt(b))}</div>` : ''}</td>`;
     ev.push({t: e.buyT, h: `<tr><td>${esc(tms(e.buyT))}</td><td><b>Buy</b> ${nm}${tag}</td><td>${ul(e.buyWhy)}</td><td class="r">${e.inP != null ? esc(pct(e.inP)) + (e.inThin ? ' <span class="note">thin</span>' : '') : e.skipped ? '<span class="note">skipped</span>' : e.missed ? '<span class="note">not filled</span>' : '<span class="note">pending</span>'}</td><td></td></tr>`});
@@ -992,6 +1012,111 @@ function drawAlerts() {
   }
   tb.innerHTML = ev.sort((x, y) => y.t - x.t).slice(0, 150).map(x => x.h).join('');
 }
+function sharedTick() {
+  // Shows what your relay's checker did. The relay makes the paper trades; this page only shows them.
+  const now = Date.now() / 1000, a = SYNC.list, k = st.k, fair = fairUp(), S = SYNC.state.status;
+  const cur = a.find(e => e.start === st.start && e.inP != null && e.outP == null && !e.held);
+  const recent = a.filter(e => e.start === st.start).sort((x, y) => y.buyT - x.buyT)[0];
+  if (cur && cur.sellT && now - cur.sellT < 120) showAlert(`Sell alert: ${NM(cur.side)} (paper)`, 'Your relay checks the bid again 5 seconds after the alert.', cur.sellWhy || [], true);
+  else if (cur) {
+    const c = 10 / cur.inP, q = k ? sideQ(cur.side, k) : null, b = q ? q.bid : NaN, net = b > 0 ? b - perFee(c, b) : 0, cost = cur.inP + perFee(c, cur.inP);
+    const f = fair == null ? null : cur.side === 'up' ? fair : 1 - fair;
+    showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, (f != null ? `Fair ${Math.round(f * 100)}%, ` : '') + `bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees. Your relay checks for a sell once a minute.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
+  } else if (recent && recent.skipped && now - recent.skipT < 120) showAlert(`Buy skipped: ${NM(recent.side)} (paper)`, recent.skipWhy, [], false);
+  else if (recent && recent.inP == null && !recent.skipped && !recent.missed && now - recent.buyT < 60) showAlert(`Buy alert: ${NM(recent.side)} (paper)`, `${NM(recent.side)} looks cheap against the fair chance. Your relay checks the ask again 5 seconds after the alert.`, recent.buyWhy || [], true);
+  else {
+    const g = Math.round((SYNC.state.gap ?? +$('gapMin').value) * 100);
+    if (S && S.err) showAlert('Your relay hit a problem', S.err, [], false);
+    else if (!S || now - S.at > 180) showAlert('Your relay has not checked lately', S ? `Last check ${tms(S.at)}. In Cloudflare, check that the Worker has a Cron trigger set to every minute.` : 'No check yet. In Cloudflare, add a Cron trigger set to every minute.', [], false);
+    else showAlert('No alert right now', `Your relay checks once a minute for a gap of ${g}¢ or more after fees. Last check ${tms(S.at)}.`, [], false);
+  }
+}
+async function syncFetch(path, body) {
+  const r = await fetch(KAL + path, body ? {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Sync-Key': SYNC.key}, body: JSON.stringify(body), cache: 'no-store'} : {headers: {'X-Sync-Key': SYNC.key}, cache: 'no-store'});
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error('That sync key doesn\'t match the SYNC_KEY saved in Cloudflare.');
+  if (r.status === 503 && d.setup) throw new Error(!d.setup.db ? 'Your relay has no D1 database connected as DB yet.' : 'Your relay has no SYNC_KEY secret yet, or it is shorter than 8 characters.');
+  if (r.status === 404) throw new Error('Your relay is still the old version. Paste in the new Worker code and deploy it.');
+  if (!r.ok) throw new Error('Your relay answered ' + r.status + (d.msg ? ': ' + d.msg : '') + '.');
+  return d;
+}
+async function pollShared() {
+  if (!SYNC.key) return;
+  try {
+    const d = await syncFetch('/shared/state');
+    const ev = new Map();
+    for (const e of d.trades || []) { ev.set(e.id + 'b', e); if (e.sellT || e.outT) ev.set(e.id + 's' + (e.sellT || e.outT), e); }
+    if (SYNC.seen && !SYNC.pushOn) for (const [id, e] of ev) if (!SYNC.seen.has(id) && Date.now() / 1000 - (id.endsWith('b') ? e.buyT : (e.sellT || e.outT)) < 120) {
+      // This device has no phone alerts from the relay, so alert here while the page is open.
+      if (id.endsWith('b')) { beep(true); notify(`Buy alert: ${NM(e.side)} (paper)`, `Kalshi ${pct(e.askAtAlert)} vs fair ${Math.round(e.fairIn * 100)}%`); }
+      else { beep(false); notify(`Sell alert: ${NM(e.side)} (paper)`, (e.sellWhy || [])[1] || 'Sell alert'); }
+    }
+    SYNC.seen = new Set(ev.keys());
+    SYNC.state = d; SYNC.list = d.trades || []; SYNC.vapid = d.vapid || SYNC.vapid; SYNC.err = '';
+    if (d.gap != null && [...$('gapMin').options].some(o => +o.value === d.gap)) $('gapMin').value = String(d.gap);
+  } catch (e) { SYNC.err = e.message; }
+  drawSync(); drawAlerts(); drawLivePL(); alertsTick();
+}
+function drawSync() {
+  const on = synced();
+  $('syncSum').textContent = 'Same trades and alerts on all your devices: ' + (on ? 'on' : SYNC.key ? 'not connected' : 'off');
+  $('syncOn').hidden = on; $('syncOff').hidden = !SYNC.key; $('syncTest').hidden = !on; $('syncKey').hidden = on;
+  $('syncKey').previousElementSibling.hidden = on;
+  const S = SYNC.state?.status;
+  $('syncState').textContent = SYNC.err ? SYNC.err : !SYNC.key ? 'Off. Each device keeps its own paper trades and alerts.'
+    : !on ? 'Connecting…'
+    : `On. This device shows the paper trades your relay keeps for all your devices. Relay alerts on this device: ${SYNC.pushOn ? 'on, even with the app closed' : 'off, so alerts only come while this page is open'}. Devices getting relay alerts: ${SYNC.state.devices ?? 0}.` + (S && !S.err ? ` Last check ${tms(S.at)} with ${S.src === 'kraken' ? 'Kraken' : 'Coinbase'} prices.` : '');
+  drawAlertsState();
+}
+async function pushSubscribe() {
+  // Phone alerts from the relay. The phone has to say yes first, and on iPhone only the home-screen app can.
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error(isIOS && !isStandalone() ? 'On iPhone, open the page from your home-screen app to get relay alerts.' : 'This browser can\'t get alerts from your relay. Trades are still shared.');
+  const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Notifications are off for this app, so relay alerts are off on this device. Trades are still shared.');
+  const reg = swReg || await navigator.serviceWorker.ready;
+  if (!SYNC.vapid) SYNC.vapid = (await (await fetch(KAL + '/shared/vapid', {cache: 'no-store'})).json()).vapid;
+  const key = Uint8Array.from(atob(SYNC.vapid.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((SYNC.vapid.length + 3) % 4)), c => c.charCodeAt(0));
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))) !== btoa(String.fromCharCode(...key))) { await sub.unsubscribe(); sub = null; }
+  sub = sub || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+  await syncFetch('/shared/subscribe', {sub: sub.toJSON(), label: isIOS ? 'iPhone' : navigator.platform || 'browser'});
+  SYNC.pushOn = true;
+}
+// Load the relay's public alert key early, so a tap on Connect can ask the phone right away.
+$('syncBox').addEventListener('toggle', () => { if ($('syncBox').open && !SYNC.vapid) fetch(KAL + '/shared/vapid', {cache: 'no-store'}).then(r => r.json()).then(d => { SYNC.vapid = d.vapid || ''; }).catch(() => {}); });
+$('syncOn').addEventListener('click', async () => {
+  const k = $('syncKey').value.trim();
+  if (k.length < 8) { SYNC.err = 'Type the same sync key you saved as SYNC_KEY in Cloudflare (8 characters or more).'; drawSync(); return; }
+  SYNC.key = k; SYNC.err = ''; SYNC.seen = null; drawSync();
+  let pushErr = '';
+  try { await pushSubscribe(); } catch (e) { pushErr = e.message; }
+  await pollShared();
+  if (synced()) {
+    try { localStorage.setItem('qhb-sync-key', k); } catch {}
+    $('syncKey').value = '';
+    if (pushErr) { SYNC.err = ''; $('syncState').textContent += ' ' + pushErr; }
+  } else { SYNC.key = ''; drawSync(); }
+});
+$('syncOff').addEventListener('click', async () => {
+  try { const reg = swReg || await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager?.getSubscription(); if (sub) { await syncFetch('/shared/unsubscribe', {endpoint: sub.endpoint}).catch(() => {}); await sub.unsubscribe(); } } catch {}
+  SYNC.key = ''; SYNC.state = null; SYNC.list = []; SYNC.err = ''; SYNC.pushOn = false; SYNC.seen = null;
+  try { localStorage.removeItem('qhb-sync-key'); } catch {}
+  lastShown = ''; drawSync(); drawAlerts(); drawLivePL(); alertsTick();
+});
+$('syncTest').addEventListener('click', async () => {
+  try { const d = await syncFetch('/shared/test', {}); $('syncState').textContent = `Test alert sent to ${d.sent} device${d.sent === 1 ? '' : 's'}.`; }
+  catch (e) { $('syncState').textContent = e.message; }
+});
+$('gapMin').addEventListener('change', () => { if (synced()) syncFetch('/shared/settings', {gap: +$('gapMin').value}).then(pollShared).catch(e => { SYNC.err = e.message; drawSync(); }); });
+if (SYNC.key) {
+  (async () => {
+    try { const reg = swReg || await navigator.serviceWorker?.getRegistration(); const sub = reg && await reg.pushManager?.getSubscription(); SYNC.pushOn = !!(sub && Notification.permission === 'granted'); if (SYNC.pushOn) syncFetch('/shared/subscribe', {sub: sub.toJSON(), label: isIOS ? 'iPhone' : navigator.platform || 'browser'}).catch(() => {}); } catch {}
+    pollShared();
+  })();
+}
+setInterval(() => { if (SYNC.key && document.visibilityState !== 'hidden') pollShared(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (SYNC.key && document.visibilityState === 'visible') pollShared(); });
+drawSync();
 $('clearScore').addEventListener('click', () => { if (confirm('Also clear the alert log?')) { saveAl([]); drawAlerts(); } });
 
 // ---- Exit test on past windows (paper only) ----
