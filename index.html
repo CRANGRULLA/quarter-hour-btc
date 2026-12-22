@@ -119,6 +119,12 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
   </div>
   <section>
     <div class="row"><h2 style="margin:0">Paper alerts</h2><span class="note">Paper only. Nothing is bought or sold, and no alert is a sure thing.</span></div>
+    <div class="mets" aria-live="polite">
+      <div class="met"><small class="note">Open paper trade, if sold now</small><div class="num" id="plOpen">None open</div><div class="note" id="plOpenSub">&nbsp;</div></div>
+      <div class="met"><small class="note">Today, pretend $10 trades</small><div class="num" id="plToday">$0.00</div><div class="note" id="plTodaySub">&nbsp;</div></div>
+      <div class="met"><small class="note">All time, pretend $10 trades</small><div class="num" id="plAll">$0.00</div><div class="note" id="plAllSub">&nbsp;</div></div>
+    </div>
+    <p class="note" style="margin:6px 0 0">Not real money: this is what the paper alerts would have made or lost with $10 on each buy, after Kalshi's fees and the spread. "If sold now" uses the bid you could sell at right now, minus the fee.</p>
     <div class="top2">
       <div>
         <div class="alert" id="alertBox" aria-live="assertive"><b id="alertTxt">No alert right now</b><div class="note" id="alertSub">&nbsp;</div><ul class="note" id="alertWhy" style="margin:8px 0 0;padding-left:18px"></ul></div>
@@ -212,7 +218,7 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
       <section>
         <div class="row"><h2 style="margin:0">Big Kalshi trades this window</h2>
           <label class="note">Min size
-            <select id="min"><option value="50">$50+</option><option value="200" selected>$200+</option><option value="500">$500+</option><option value="1000">$1,000+</option><option value="5000">$5,000+</option></select>
+            <select id="min"><option value="0">Any size</option><option value="1">$1+</option><option value="10">$10+</option><option value="25">$25+</option><option value="50">$50+</option><option value="200" selected>$200+</option><option value="500">$500+</option><option value="1000">$1,000+</option><option value="5000">$5,000+</option></select>
           </label>
         </div>
         <div class="bar" id="flow"></div>
@@ -245,7 +251,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.7';
+const VERSION = '2026-12-22.8';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -757,6 +763,30 @@ function brk(e) {
 }
 const m$ = v => (v >= 0 ? '+' : '−') + usd(Math.abs(v));
 const brkTxt = b => b ? `Price move ${m$(b.move)} · fill delay ${m$(-b.delay)} · spread ${m$(-b.spread)} · fees ${m$(-b.fees)}` : '';
+function drawLivePL() {
+  // Pretend $10 trades only: the open trade at today's bid after the fee, and finished trades today and all time.
+  const a = loadAl(), k = st.k;
+  const cur = a.find(e => e.start === st.start && e.inP != null && e.outP == null && !e.held);
+  if (cur && k) {
+    const c = 10 / cur.inP, b = sideQ(cur.side, k).bid, feeIn = feeCents(c, cur.inP);
+    const v = b > 0 ? c * b - feeCents(c, b) - 10 - feeIn : -10 - feeIn;
+    $('plOpen').textContent = m$(v); $('plOpen').className = 'num ' + (v >= 0 ? 'up' : 'down');
+    $('plOpenSub').textContent = `${NM(cur.side)} bought at ${pct(cur.inP)}, bid now ${pct(b)}. Held to the end it pays $${c.toFixed(2)} if ${NM(cur.side)} wins, $0 if not.`;
+  } else {
+    $('plOpen').textContent = 'None open'; $('plOpen').className = 'num';
+    $('plOpenSub').textContent = cur ? 'Waiting for Kalshi prices.' : ' ';
+  }
+  const fin = a.map(e => ({e, pl: alPL(e), t: e.outT || (e.held ? e.start + W : null)})).filter(x => x.pl != null && x.t);
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const show = (id, list, extra) => {
+    const tot = list.reduce((x, y) => x + y.pl, 0), wins = list.filter(x => x.pl > 0).length;
+    $(id).textContent = m$(tot); $(id).className = 'num ' + (list.length ? (tot >= 0 ? 'up' : 'down') : '');
+    $(id + 'Sub').textContent = list.length ? `${list.length} finished trade${list.length === 1 ? '' : 's'}, ${wins} made money${extra}` : 'No finished trades yet';
+  };
+  show('plToday', fin.filter(x => x.t * 1000 >= day.getTime()), '');
+  const v1n = fin.filter(x => x.e.rules !== 'v2').length;
+  show('plAll', fin, v1n ? ` (${v1n} under the first rules)` : '');
+}
 function alertsTick() {
   const now = Date.now() / 1000, left = st.start + W - now, k = st.k, a = loadAl();
   let changed = false;
@@ -1153,7 +1183,7 @@ async function checkVersion() {
 setInterval(checkVersion, 60000); checkVersion();
 setInterval(loadHour, 60000);
 setInterval(loadFlow, 2000);
-setInterval(() => { drawLean(); snapshot(); alertsTick(); }, 1000);
+setInterval(() => { drawLean(); snapshot(); alertsTick(); drawLivePL(); }, 1000);
 drawAlerts(); resolveAlerts(); setInterval(resolveAlerts, 30000);
 setInterval(resolveScore, 30000);
 }
