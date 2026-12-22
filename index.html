@@ -302,12 +302,12 @@ button,summary,select{touch-action:manipulation}
     <label class="note">Buy alert when the gap after fees is at least
       <select id="gapMin"><option value="0.05">5¢</option><option value="0.08" selected>8¢</option><option value="0.12">12¢</option><option value="0.2">20¢</option></select>
     </label>
-    <h2 style="margin-top:16px">How alerts work (rules v3)</h2>
+    <h2 style="margin-top:16px">How alerts work (rules v4)</h2>
     <ul class="note" style="padding-left:18px">
-      <li><b>Buy:</b> Kalshi's ask is below the fair chance by your gap or more, after the fee, for a full minute (on the relay, 2 checks in a row). Not in the first minute or last 90 seconds. One open trade at a time.</li>
+      <li><b>Buy:</b> Kalshi's ask is below the fair chance by your gap or more, after the fee, approved twice: on 2 of your relay's checks in a row, about a minute apart (on this page alone, for a full minute). Not in the first minute or last 90 seconds. One open trade at a time.</li>
       <li><b>Buy fill:</b> 5 seconds later at the ask. Skipped if the edge is gone by then.</li>
-      <li><b>Hold:</b> buy and hold. No sell alerts; every filled trade is held until Kalshi settles the window, win or lose.</li>
-      <li><b>P/L:</b> $10 per buy, ask to buy and the $1 or $0 result, Kalshi's fee on the buy, 1¢ worse if the book is thin. Each trade splits into price move, fill delay, spread and fees.</li>
+      <li><b>Sell:</b> only when the bid after the fee beats the fair chance and what you paid, checked again at the fill. The fair chance moving alone doesn't sell. Otherwise held to Kalshi's result.</li>
+      <li><b>P/L:</b> $10 per buy, ask to buy and bid to sell, Kalshi's fee on each fill, 1¢ worse if the book is thin. Each trade splits into price move, fill delay, spread and fees.</li>
       <li><b>Lean:</b> mostly how far Bitcoin is from the price to beat, with the time left and recent swings. It is not a tip.</li>
     </ul>
     <h2 style="margin-top:16px">Rule changes</h2>
@@ -316,6 +316,7 @@ button,summary,select{touch-action:manipulation}
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.15: shared checker, at your request.</b> When a device is connected with your sync key, your Cloudflare relay makes the paper trades instead of the page, so every device shows the same list, and it sends phone alerts with the app closed. Same rules v2 buy and sell math and the same gap setting. What differs: the relay checks once a minute instead of every second; a buy needs the gap to hold on 3 checks 2 seconds apart (the page uses 3 one-second checks); fills are still checked 5 seconds after the alert. It uses Coinbase prices like the page, and Kraken only if Coinbase can't be reached from Cloudflare, and each trade says which. Shared trades are marked "relay" in the log. Devices that aren't connected work as before.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.18: rules v3, at your request.</b> (1) Buy and hold: sell alerts are off, and every filled paper trade is held to Kalshi's result. (2) Fewer false alarms: a buy alert needs the gap after the fee to last a full minute on this page, or to show on 2 of your relay's once-a-minute checks in a row (each check still samples 3 times, 2 seconds apart). Buy fills, the gap setting, the fees and the skip-at-fill rule are unchanged. Trades made under v1 and v2 keep their old results, and the exit test on past windows keeps its own entry rule and exit plans as before.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.19: rules v4, at your request, replacing v3.</b> Buy alerts no longer say to hold until the window ends. A buy alert still needs to be approved twice: on 2 of your relay's checks in a row, about a minute apart (on this page alone, the gap must last a full minute). After a buy, the relay keeps watching and sends a separate sell alert when the v2 exit rule says to sell: the bid after Kalshi's fee is at least the fair chance and more than what was paid, checked again at the fill. Otherwise the trade is held to Kalshi's result. Buy fills, the gap setting, fees and the skip-at-fill rule are unchanged. Any trades made under v3 keep their results.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.14: alert delivery only.</b> A Turn on alerts button and a line that shows whether alerts are on for this device, and notifications that work in the iPhone home-screen app. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.13: phone version only.</b> The page can be added to a phone's home screen as an app, and the phone layout has bigger buttons and tabs. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
@@ -333,7 +334,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.18';
+const VERSION = '2026-12-22.19';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -828,7 +829,7 @@ function reasons(side, kind, extra) {
   const askP = side === 'up' ? k.ya : k.na, bidP = side === 'up' ? k.yb : k.nb;
   const r = [];
   r.push(`Fair chance of ${NM(side)}: ${Math.round(fs * 100)}%. Bitcoin ${usd(st.price)} is ${usd(Math.abs(st.price - st.ptb))} ${st.price >= st.ptb ? 'above' : 'below'} the price to beat ${usd(st.ptb)} with ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left.`);
-  if (kind === 'buy') r.push('The gap held for a full minute. Buy and hold: this paper trade is held until Kalshi settles the window.');
+  if (kind === 'buy') r.push('Approved twice: the gap held for a full minute. The page keeps watching and shows a separate sell alert if the exit rules say to sell.');
   if (kind === 'buy') r.push(`Kalshi asks ${pct(askP)} for ${NM(side)}. Gap ${Math.round((fs - askP) * 100)}¢, minus about ${(0.07 * askP * (1 - askP) * 100).toFixed(1)}¢ fee per contract = ${Math.round((fs - askP - 0.07 * askP * (1 - askP)) * 100)}¢. Your setting is ${Math.round(+$('gapMin').value * 100)}¢.`);
   else r.push(`Kalshi bid for ${NM(side)}: ${pct(bidP)}. ${extra}`);
   if (f) { const tot = f.b + f.s; r.push(`Coinbase last ${f.span >= 59 ? 'minute' : Math.round(f.span) + 's'}: buyers ${tot ? Math.round(f.b / tot * 100) : 50}% of volume` + (st.hour ? `, buying ${(f.bRate / (st.hour.avgVol / 2)).toFixed(1)}x and selling ${(f.sRate / (st.hour.avgVol / 2)).toFixed(1)}x the usual pace.` : '.')); }
@@ -857,7 +858,7 @@ function showAlert(t, sub, why, on) {
   $('alertBox').className = 'alert' + (on ? ' on' : '');
 }
 // Rules v2 (version 2026-12-22.7). Rules v1 ran from version 2026-12-22.5; see the rule change log on the page.
-const RULES = 'v3';
+const RULES = 'v4';
 const sideQ = (side, k) => side === 'up' ? {bid: k.yb, ask: k.ya} : {bid: k.nb, ask: k.na};
 const midOf = q => (q.bid > 0 && q.ask > 0) ? (q.bid + q.ask) / 2 : (q.ask > 0 ? q.ask : q.bid);
 const perFee = (c, p) => feeCents(c, p) / c;
@@ -935,8 +936,8 @@ function alertsTick() {
   if (cur && cur.inP != null && !cur.sellT && cur.outP == null) {
     const c = 10 / cur.inP, q = sideQ(cur.side, k), f = fs(cur.side), b = q.bid;
     const net = b > 0 ? b - perFee(c, b) : 0, cost = cur.inP + perFee(c, cur.inP);
-    // Rules v3: buy and hold, so no sell alerts; every filled trade is held to Kalshi's result.
-    if (false) {
+    // 3. A sell needs the executable bid after Kalshi's fee to beat both the fair chance and what was paid.
+    if (b > 0 && net >= f && net > cost) {
       const why = `Sell opportunity: selling at the ${pct(b)} bid nets ${(net * 100).toFixed(1)}¢ a contract after the fee. That's at least the ${Math.round(f * 100)}% fair chance of a $1 payout, and more than the ${(cost * 100).toFixed(1)}¢ paid with fees.`;
       cur.sellT = now; cur.sellWhy = reasons(cur.side, 'sell', why); changed = true;
       showAlert(`Sell alert: ${NM(cur.side)} (paper)`, `${why} Fills at the bid in 5 seconds if it still makes money.`, cur.sellWhy, true);
@@ -946,9 +947,9 @@ function alertsTick() {
       const ask = q.ask, gapNow = f - ask - 0.07 * ask * (1 - ask);
       if (!cur.invalidT && ask > 0 && gapNow < cur.gapSet) {
         cur.invalidT = now; changed = true;
-        cur.invalidWhy = `Buy reason no longer holds: fair chance ${Math.round(f * 100)}%, Kalshi asks ${pct(ask)}, a gap of ${Math.round(gapNow * 100)}¢ after the fee, below your ${Math.round(cur.gapSet * 100)}¢ setting. Still holding to the result. Selling at the ${pct(b)} bid would net ${(net * 100).toFixed(1)}¢ against ${(cost * 100).toFixed(1)}¢ paid.`;
+        cur.invalidWhy = `Buy reason no longer holds: fair chance ${Math.round(f * 100)}%, Kalshi asks ${pct(ask)}, a gap of ${Math.round(gapNow * 100)}¢ after the fee, below your ${Math.round(cur.gapSet * 100)}¢ setting. Not a sell: selling at the ${pct(b)} bid would net ${(net * 100).toFixed(1)}¢ against ${(cost * 100).toFixed(1)}¢ paid.`;
       }
-      showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, `Fair ${Math.round(f * 100)}%, bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees. Buy and hold: held until the window ends.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
+      showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, `Fair ${Math.round(f * 100)}%, bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
     }
   } else if (!cur) {
     const mine = a.filter(e => e.start === st.start);
@@ -964,11 +965,11 @@ function alertsTick() {
         const why = reasons(side, 'buy');
         a.push({id: Math.round(now * 1000), rules: RULES, start: st.start, side, buyT: now, askAtAlert: p, bidAtAlert: q.bid, midAlert: midOf(q), fairIn: +fs(side).toFixed(3), gapSet: gapMin, buyWhy: why, inP: null, sellT: null, outP: null, held: false, missed: false, skipped: false, result: null});
         changed = true;
-        showAlert(`Buy and hold: ${NM(side)} (paper)`, `${NM(side)} has looked cheap against the fair chance for a full minute. Fills at the ask in 5 seconds if the gap still holds, then held until the window ends.`, why, true);
-        beep(true); notify(`Buy and hold: ${NM(side)} (paper)`, `Kalshi ${pct(p)} vs fair ${Math.round(fs(side) * 100)}%. Hold until this window ends.`);
+        showAlert(`Buy alert: ${NM(side)} (paper)`, `${NM(side)} still looks cheap against the fair chance a minute after it first did. Fills at the ask in 5 seconds if the gap still holds. A sell alert comes if the exit rules say to sell.`, why, true);
+        beep(true); notify(`Buy alert: ${NM(side)} (paper)`, `Kalshi ${pct(p)} vs fair ${Math.round(fs(side) * 100)}%`);
       }
     }
-    if (!fired && !lastShown.startsWith('Buy skipped')) showAlert('No alert right now', `Waiting for a gap of ${Math.round(gapMin * 100)}¢ or more after fees that lasts a full minute.`, [], false);
+    if (!fired && !lastShown.startsWith('Buy skipped')) showAlert('No alert right now', `Waiting for a gap of ${Math.round(gapMin * 100)}¢ or more after fees that still holds a minute later.`, [], false);
   }
   if (changed) { saveAl(a); drawAlerts(); }
 }
@@ -1024,15 +1025,15 @@ function sharedTick() {
   else if (cur) {
     const c = 10 / cur.inP, q = k ? sideQ(cur.side, k) : null, b = q ? q.bid : NaN, net = b > 0 ? b - perFee(c, b) : 0, cost = cur.inP + perFee(c, cur.inP);
     const f = fair == null ? null : cur.side === 'up' ? fair : 1 - fair;
-    showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, (f != null ? `Fair ${Math.round(f * 100)}%, ` : '') + `bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees. Buy and hold: held until the window ends.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
+    showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, (f != null ? `Fair ${Math.round(f * 100)}%, ` : '') + `bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees. Your relay checks for a sell once a minute.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
   } else if (recent && recent.skipped && now - recent.skipT < 120) showAlert(`Buy skipped: ${NM(recent.side)} (paper)`, recent.skipWhy, [], false);
-  else if (recent && recent.inP == null && !recent.skipped && !recent.missed && now - recent.buyT < 60) showAlert(`Buy and hold: ${NM(recent.side)} (paper)`, `${NM(recent.side)} looked cheap on 2 relay checks in a row. Your relay checks the ask again 5 seconds after the alert, then holds until the window ends.`, recent.buyWhy || [], true);
+  else if (recent && recent.inP == null && !recent.skipped && !recent.missed && now - recent.buyT < 60) showAlert(`Buy alert: ${NM(recent.side)} (paper)`, `${NM(recent.side)} was approved on 2 relay checks in a row. Your relay checks the ask again 5 seconds after the alert, then watches for a sell.`, recent.buyWhy || [], true);
   else {
     const g = Math.round((SYNC.state.gap ?? +$('gapMin').value) * 100);
     if (S && S.err) showAlert('Your relay hit a problem', S.err, [], false);
-    else if (SYNC.state.rules !== RULES) showAlert('Your relay still runs the old alert rules', 'Paste the new Worker code into Cloudflare and deploy it to get buy and hold alerts.', [], false);
+    else if (SYNC.state.rules !== RULES) showAlert('Your relay still runs the old alert rules', 'Paste the new Worker code into Cloudflare and deploy it to get the 2-check buy alerts.', [], false);
     else if (!S || now - S.at > 180) showAlert('Your relay has not checked lately', S ? `Last check ${tms(S.at)}. In Cloudflare, check that the Worker has a Cron trigger set to every minute.` : 'No check yet. In Cloudflare, add a Cron trigger set to every minute.', [], false);
-    else showAlert('No alert right now', `Your relay checks once a minute for a gap of ${g}¢ or more after fees on 2 checks in a row. Last check ${tms(S.at)}.`, [], false);
+    else showAlert('No alert right now', `Your relay checks once a minute for a gap of ${g}¢ or more after fees, approved on 2 checks in a row. Last check ${tms(S.at)}.`, [], false);
   }
 }
 async function syncFetch(path, body) {
@@ -1052,7 +1053,7 @@ async function pollShared() {
     for (const e of d.trades || []) { ev.set(e.id + 'b', e); if (e.sellT || e.outT) ev.set(e.id + 's' + (e.sellT || e.outT), e); }
     if (SYNC.seen && !SYNC.pushOn) for (const [id, e] of ev) if (!SYNC.seen.has(id) && Date.now() / 1000 - (id.endsWith('b') ? e.buyT : (e.sellT || e.outT)) < 120) {
       // This device has no phone alerts from the relay, so alert here while the page is open.
-      if (id.endsWith('b')) { beep(true); notify(`Buy and hold: ${NM(e.side)} (paper)`, `Kalshi ${pct(e.askAtAlert)} vs fair ${Math.round(e.fairIn * 100)}%. Hold until this window ends.`); }
+      if (id.endsWith('b')) { beep(true); notify(`Buy alert: ${NM(e.side)} (paper)`, `Kalshi ${pct(e.askAtAlert)} vs fair ${Math.round(e.fairIn * 100)}%`); }
       else { beep(false); notify(`Sell alert: ${NM(e.side)} (paper)`, (e.sellWhy || [])[1] || 'Sell alert'); }
     }
     SYNC.seen = new Set(ev.keys());
