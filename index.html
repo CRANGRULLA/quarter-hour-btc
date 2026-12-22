@@ -65,6 +65,24 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .alert{border-radius:12px;padding:12px 14px;margin:12px 0 0;background:var(--bg);border:2px solid var(--line)}
 .alert.on{border-color:var(--acc)}
 .alert b{font-family:Outfit,Inter,system-ui,sans-serif;font-size:20px;font-weight:600}
+[hidden]{display:none!important}
+header{padding:14px 0 16px}
+.hero{gap:10px;margin-top:12px}
+.stat{padding:10px 14px}
+.stat .num{font-size:clamp(26px,5vw,38px)}
+.now{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px}
+@media(max-width:860px){.now{grid-template-columns:minmax(0,1fr)}}
+.now .alert{margin-top:12px}
+.pl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.pl .met{padding:8px 10px}.pl .num{font-size:22px}
+@media(max-width:480px){.pl .note{font-size:12px}}
+details{margin-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:32px;padding:4px 0}
+details.why{margin-top:6px}details.why summary{font-size:14px;color:var(--soft)}
+details.why ul{margin:4px 0 0;padding-left:18px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
+.tabs button{flex:none;border-radius:999px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 footer{color:var(--soft);font-size:13px;padding-bottom:30px}
 @media(max-width:600px){table{font-size:13px}}
 </style>
@@ -77,172 +95,179 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
       <div id="win">Finding the current 15-minute window…</div>
     </div>
     <div class="hero">
-      <div class="stat"><small>Bitcoin now (Coinbase)</small><div class="num" id="price">…</div><div class="sub" id="move">&nbsp;</div></div>
+      <div class="stat"><small>Bitcoin now</small><div class="num" id="price">…</div><div class="sub" id="move">&nbsp;</div></div>
       <div class="stat"><small>Price to beat</small><div class="num" id="ptb">…</div><div class="sub" id="ptbsrc">&nbsp;</div></div>
-      <div class="stat"><small>Time left in this window</small><div class="num acc" id="clock">--:--</div><div class="sub" id="next">&nbsp;</div></div>
+      <div class="stat"><small>Time left</small><div class="num acc" id="clock">--:--</div><div class="sub" id="next">&nbsp;</div></div>
     </div>
     <div class="err" id="err"></div>
   </div>
 </header>
 
 <main class="wrap">
-  <div class="top2">
-    <section aria-live="polite">
-      <h2>Live lean</h2>
-      <div class="lean"><div class="arrow flat" id="leanArrow">·</div><div><div class="num flat" id="leanTxt">Gathering data…</div><div class="note" id="leanWhy">&nbsp;</div></div></div>
-      <div class="mets">
-        <div class="met"><small class="note">Fair chance of Up</small><div class="num" id="fair">…</div><div class="note" id="fairVs">&nbsp;</div></div>
-        <div class="met"><small class="note">This candle, BTC traded</small><div class="num" id="cvol">…</div><div class="note">Coinbase, this 15 minutes</div></div>
+  <div class="now">
+    <section class="nowL" aria-live="polite">
+      <div class="odds">
+        <div class="odd"><small class="note">Up</small><div class="num up" id="kUp">…</div><div class="note" id="kUpBa">&nbsp;</div></div>
+        <div class="odd"><small class="note">Down</small><div class="num down" id="kDn">…</div><div class="note" id="kDnBa">&nbsp;</div></div>
       </div>
-      <div class="row" style="margin:14px 0 0"><span>Buyers <b class="up" id="buyPct">…</b></span><span><b class="down" id="sellPct">…</b> Sellers</span></div>
-      <div class="bar" id="bsBar"></div>
-      <p class="note" id="bsNote">Coinbase Bitcoin volume, last minute</p>
-      <div class="mets">
-        <div class="met"><small class="note">Buying speed vs usual</small><div class="num up" id="bSpd">…</div><div class="mini"><i id="bSpdBar" style="width:0;background:var(--up)"></i></div></div>
-        <div class="met"><small class="note">Selling speed vs usual</small><div class="num down" id="sSpd">…</div><div class="mini"><i id="sSpdBar" style="width:0;background:var(--down)"></i></div></div>
+      <div class="alert" id="alertBox" aria-live="assertive">
+        <b id="alertTxt">No alert right now</b>
+        <div class="note" id="alertSub">&nbsp;</div>
+        <details class="why"><summary>Why</summary><ul class="note" id="alertWhy"></ul></details>
       </div>
-      <p class="note">"Usual" is the average pace over the last hour. The lean comes mostly from how far Bitcoin is from the price to beat with the time left and how jumpy it has been; the last minute of buying and selling can nudge it a little. It is not a tip. The scorecard shows how often it has actually been right.</p>
+      <div class="pl">
+        <div class="met"><small class="note">Open trade, if sold now</small><div class="num" id="plOpen">None open</div><div class="note" id="plOpenSub">&nbsp;</div></div>
+        <div class="met"><small class="note">Today</small><div class="num" id="plToday">$0.00</div><div class="note" id="plTodaySub">&nbsp;</div></div>
+        <div class="met"><small class="note">All time</small><div class="num" id="plAll">$0.00</div><div class="note" id="plAllSub">&nbsp;</div></div>
+      </div>
+      <div class="row" style="margin:10px 0 0">
+        <span class="note">Paper only: pretend $10 trades after fees. Not real money, and no alert is a sure thing.</span>
+        <button type="button" id="alertsOn">Turn on alert sounds</button>
+      </div>
     </section>
-    <section>
-      <div class="row"><h2 style="margin:0">Scorecard</h2><button type="button" id="clearScore">Clear scorecard</button></div>
-      <div class="sum">
-        <div class="met"><small class="note">Windows with a lean</small><div class="num" id="scN">0</div></div>
-        <div class="met"><small class="note">Right</small><div class="num" id="scHit">…</div></div>
-        <div class="met"><small class="note">Pretend $10 each</small><div class="num" id="scPL">…</div></div>
-      </div>
-      <div class="scroll" style="max-height:330px"><table>
-        <thead><tr><th>Window</th><th>Lean at the middle</th><th class="r">Paid</th><th>Result</th><th class="r">Pretend P/L</th></tr></thead>
-        <tbody id="score"><tr><td colspan="5" class="note">Nothing yet. A window is scored when this page is open at its midpoint.</td></tr></tbody>
-      </table></div>
-      <p class="note">At the middle of each window, this logs the lean and Kalshi's asking price for that side, then checks Kalshi's official result. Pretend P/L buys $10 of that side at that price and takes off Kalshi's standard trading fee. No real money, and it's kept only in this browser.</p>
+    <section class="nowR">
+      <h2>This window</h2>
+      <svg id="path" height="240" role="img" aria-label="Bitcoin price during this 15-minute window against the price to beat"></svg>
+      <p class="note" id="pathNote">Orange line: price to beat. One point per second.</p>
     </section>
   </div>
-  <section>
-    <div class="row"><h2 style="margin:0">Paper alerts</h2><span class="note">Paper only. Nothing is bought or sold, and no alert is a sure thing.</span></div>
-    <div class="mets" aria-live="polite">
-      <div class="met"><small class="note">Open paper trade, if sold now</small><div class="num" id="plOpen">None open</div><div class="note" id="plOpenSub">&nbsp;</div></div>
-      <div class="met"><small class="note">Today, pretend $10 trades</small><div class="num" id="plToday">$0.00</div><div class="note" id="plTodaySub">&nbsp;</div></div>
-      <div class="met"><small class="note">All time, pretend $10 trades</small><div class="num" id="plAll">$0.00</div><div class="note" id="plAllSub">&nbsp;</div></div>
+
+  <nav class="tabs" role="tablist" aria-label="More">
+    <button type="button" role="tab" data-tab="tTrades" aria-selected="false">Trades</button>
+    <button type="button" role="tab" data-tab="tResults" aria-selected="false">Results</button>
+    <button type="button" role="tab" data-tab="tTest" aria-selected="false">Exit test</button>
+    <button type="button" role="tab" data-tab="tMarket" aria-selected="false">Market</button>
+    <button type="button" role="tab" data-tab="tRules" aria-selected="false">Rules</button>
+  </nav>
+
+  <section class="tab" id="tTrades" role="tabpanel" hidden>
+    <div class="row"><h2 style="margin:0">Kalshi trades this window</h2>
+      <label class="note">Min size
+        <select id="min"><option value="0">Any size</option><option value="1">$1+</option><option value="10">$10+</option><option value="25">$25+</option><option value="50">$50+</option><option value="200" selected>$200+</option><option value="500">$500+</option><option value="1000">$1,000+</option><option value="5000">$5,000+</option></select>
+      </label>
     </div>
-    <p class="note" style="margin:6px 0 0">Not real money: this is what the paper alerts would have made or lost with $10 on each buy, after Kalshi's fees and the spread. "If sold now" uses the bid you could sell at right now, minus the fee.</p>
-    <div class="top2">
-      <div>
-        <div class="alert" id="alertBox" aria-live="assertive"><b id="alertTxt">No alert right now</b><div class="note" id="alertSub">&nbsp;</div><ul class="note" id="alertWhy" style="margin:8px 0 0;padding-left:18px"></ul></div>
-        <div class="row" style="margin:10px 0 0">
-          <label class="note">Buy alert when the gap after fees is at least
-            <select id="gapMin"><option value="0.05">5¢</option><option value="0.08" selected>8¢</option><option value="0.12">12¢</option><option value="0.2">20¢</option></select>
-          </label>
-          <button type="button" id="alertsOn">Turn on sound and notifications</button>
-        </div>
-        <p class="note"><b>Buy alert (rules v2):</b> Kalshi's asking price for Up or Down is below the fair chance by at least the gap you pick, after Kalshi's fee, for 3 seconds in a row. None in the first minute or the last 90 seconds, and one open paper trade at a time.<br><b>Buy fill:</b> 5 seconds later at the ask. If the gap after the fee no longer clears your setting at that price, the buy is skipped and logged as "edge gone at fill".<br><b>Sell alert:</b> only when selling at the bid, after Kalshi's fee, nets at least the fair chance of a $1 payout and more than was paid with fees. It's checked again at the fill 5 seconds later. A fair chance that moves on its own doesn't sell; it's logged as "buy reason gone". With no sell, the trade is held to Kalshi's result.</p>
-      </div>
-      <div>
-        <h2>How the alerts have done</h2>
-        <table>
-          <thead><tr><th>Side (rules v2)</th><th class="r">Buy alerts</th><th class="r">Filled</th><th class="r">Skipped</th><th class="r">Made money</th><th class="r">Pretend P/L</th><th class="r">Per trade</th></tr></thead>
-          <tbody id="perf"></tbody>
-        </table>
-        <p class="note" id="perfNote"></p>
-        <p class="note">Paper fills copy a real person reacting: 5 seconds after the alert, at the Kalshi ask for a buy or the bid for a sell, so the spread is paid. If the book shows fewer contracts than $10 needs, the fill is 1¢ worse. Kalshi's trading fee is taken off on each fill; holding to the result has no fee on the payout. Each finished trade is split into price move (mid price from the alert to the exit), fill delay (how far the mid moved in the 5 seconds), spread (paying the ask and selling at the bid, plus any thin-book cent) and fees; those four add up to the P/L.</p>
-      </div>
-    </div>
-    <h2 style="margin-top:14px">Alert log</h2>
+    <div class="bar" id="flow"></div>
+    <p class="note" id="flowTxt">&nbsp;</p>
+    <div class="met" style="margin-bottom:10px"><small class="note">Unusual activity</small><ul id="unusual" style="margin:6px 0 0;padding-left:18px;font-size:14px"><li class="note">Waiting for trades…</li></ul></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Time</th><th>Trade</th><th class="r">Price</th><th class="r">Contracts</th><th class="r">Amount</th></tr></thead>
+      <tbody id="trades"><tr><td colspan="5" class="note">Loading…</td></tr></tbody>
+    </table></div>
+    <p class="note">Kalshi only shows which side a trade went toward, not who placed it or whether it opened or closed a position.</p>
+  </section>
+
+  <section class="tab" id="tResults" role="tabpanel" hidden>
+    <h2>Paper alerts by side</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Side (rules v2)</th><th class="r">Alerts</th><th class="r">Filled</th><th class="r">Skipped</th><th class="r">Won</th><th class="r">P/L</th><th class="r">Per trade</th></tr></thead>
+      <tbody id="perf"></tbody>
+    </table></div>
+    <p class="note" id="perfNote"></p>
+    <h2 style="margin-top:16px">Alert log</h2>
     <div class="scroll" style="max-height:420px"><table>
-      <thead><tr><th>Time</th><th>Alert</th><th>Why</th><th class="r">Fill</th><th class="r">Pretend P/L</th></tr></thead>
-      <tbody id="alerts"><tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, the ones that lost too. Kept only in this browser.</td></tr></tbody>
+      <thead><tr><th>Time</th><th>Alert</th><th>Why</th><th class="r">Fill</th><th class="r">P/L</th></tr></thead>
+      <tbody id="alerts"><tr><td colspan="5" class="note">No alerts yet. Every alert is kept here, losers too, in this browser only.</td></tr></tbody>
+    </table></div>
+    <div class="row" style="margin-top:16px"><h2 style="margin:0">Lean scorecard</h2><button type="button" id="clearScore">Clear</button></div>
+    <div class="sum">
+      <div class="met"><small class="note">Windows</small><div class="num" id="scN">0</div></div>
+      <div class="met"><small class="note">Right</small><div class="num" id="scHit">…</div></div>
+      <div class="met"><small class="note">Pretend $10 each</small><div class="num" id="scPL">…</div></div>
+    </div>
+    <div class="scroll" style="max-height:330px"><table>
+      <thead><tr><th>Window</th><th>Lean at the middle</th><th class="r">Paid</th><th>Result</th><th class="r">P/L</th></tr></thead>
+      <tbody id="score"><tr><td colspan="5" class="note">Nothing yet. A window is scored when this page is open at its midpoint.</td></tr></tbody>
     </table></div>
   </section>
-  <section id="btSec">
-    <div class="row"><h2 style="margin:0">Exit test on past windows</h2><span class="note">Paper only. Past results don't promise future ones.</span></div>
-    <p class="note">Is selling early costing money? This replays past Kalshi windows with the same buy rule as the alerts, then runs 6 exit plans from the same buys, after fees, the spread and a fill that's 1¢ worse. Plans are ranked by net profit, not by how often they win.</p>
-    <div class="row" style="flex-wrap:wrap;gap:10px">
+
+  <section class="tab" id="tTest" role="tabpanel" hidden>
+    <div id="btSec">
+    <h2>Exit test on past windows</h2>
+    <p class="note">Same buys, 6 ways to exit, after fees and the spread. Ranked by net profit. Past results don't promise future ones.</p>
+    <div class="row" style="gap:10px">
       <label class="note">Windows <select id="btRange"><option value="24">last 6 hours</option><option value="96" selected>last 24 hours</option><option value="288">last 3 days</option></select></label>
-      <label class="note">Paper fills <select id="btFill"><option value="fast" selected>right after the signal</option><option value="slow">1 minute later</option></select></label>
-      <label class="note">Trailing exit <select id="btTrail"><option value="0.03">3¢</option><option value="0.05" selected>5¢</option><option value="0.1">10¢</option></select></label>
+      <label class="note">Fills <select id="btFill"><option value="fast" selected>right after the signal</option><option value="slow">1 minute later</option></select></label>
+      <label class="note">Trailing <select id="btTrail"><option value="0.03">3¢</option><option value="0.05" selected>5¢</option><option value="0.1">10¢</option></select></label>
       <button type="button" id="btRun">Run the test</button>
-      <button type="button" id="btCsv">Download every test trade (CSV)</button>
+      <button type="button" id="btCsv">Download CSV</button>
     </div>
-    <p class="note" id="btStatus">Not run yet. It uses your gap setting above and takes about a minute for 24 hours.</p>
-    <div id="btRelay" class="err">Your Kalshi relay needs a small update before the test can read Kalshi's past minute prices. I sent you the new relay code and the steps in Claude Duet.</div>
-    <h2 style="margin-top:12px">Exit plans, ranked by net profit</h2>
+    <p class="note" id="btStatus">Not run yet. Takes about a minute for 24 hours.</p>
+    <div id="btRelay" class="err">Your Kalshi relay needs a small update first. The code and steps are in Claude Duet.</div>
+    <h2 style="margin-top:12px">Ranked by net profit</h2>
     <div class="scroll"><table>
-      <thead><tr><th class="r">#</th><th>Exit plan</th><th class="r">Net P/L</th><th class="r">BTC Up</th><th class="r">BTC Down</th><th class="r">Trades</th><th class="r">Made money</th><th class="r">Per trade</th><th class="r">vs current sells</th><th class="r">vs first-rules sells</th></tr></thead>
+      <thead><tr><th class="r">#</th><th>Exit plan</th><th class="r">Net P/L</th><th class="r">Up</th><th class="r">Down</th><th class="r">Trades</th><th class="r">Won</th><th class="r">Per trade</th><th class="r">vs current</th><th class="r">vs first rules</th></tr></thead>
       <tbody id="btRank"><tr><td colspan="10" class="note">Run the test to fill this in.</td></tr></tbody>
     </table></div>
-    <h2 style="margin-top:12px">Where the money went</h2>
+    <details><summary>Where the money went</summary>
     <div class="scroll"><table>
-      <thead><tr><th>Exit plan</th><th class="r">Price move</th><th class="r">Fill delay</th><th class="r">Spread and slippage</th><th class="r">Kalshi fees</th><th class="r">Net</th></tr></thead>
+      <thead><tr><th>Exit plan</th><th class="r">Price move</th><th class="r">Fill delay</th><th class="r">Spread</th><th class="r">Fees</th><th class="r">Net</th></tr></thead>
       <tbody id="btBrk"></tbody>
-    </table></div>
-    <h2 style="margin-top:12px">Your live paper trades, replayed</h2>
-    <p class="note">Each finished live paper trade from the last 3 days, from its real fill, under each exit plan. Hover a number for how it exited.</p>
+    </table></div></details>
+    <details><summary>Your live trades, replayed</summary>
     <div class="scroll"><table>
-      <thead><tr><th>Trade</th><th class="r">Live result</th><th class="r">Current sells</th><th class="r">First-rules sells</th><th class="r">Hold to result</th><th class="r">Hold + next window</th><th class="r">Until signal flips</th><th class="r">Trailing</th></tr></thead>
+      <thead><tr><th>Trade</th><th class="r">Live</th><th class="r">Current sells</th><th class="r">First rules</th><th class="r">Hold to result</th><th class="r">Hold + next window</th><th class="r">Until flip</th><th class="r">Trailing</th></tr></thead>
       <tbody id="btLive"></tbody>
-    </table></div>
-    <h2 style="margin-top:12px">Every test trade</h2>
+    </table></div></details>
+    <details><summary>Every test trade</summary>
     <div class="scroll" style="max-height:420px"><table>
-      <thead><tr><th>Window</th><th>Side</th><th class="r">Signal</th><th class="r">Fill</th><th class="r">Current sells</th><th class="r">First-rules sells</th><th class="r">Hold to result</th><th class="r">Hold + next window</th><th class="r">Until signal flips</th><th class="r">Trailing</th></tr></thead>
+      <thead><tr><th>Window</th><th>Side</th><th class="r">Signal</th><th class="r">Fill</th><th class="r">Current sells</th><th class="r">First rules</th><th class="r">Hold to result</th><th class="r">Hold + next window</th><th class="r">Until flip</th><th class="r">Trailing</th></tr></thead>
       <tbody id="btTrades"></tbody>
-    </table></div>
-    <p class="note">How the test works: Kalshi's past prices come in 1-minute steps, so the test checks for a buy at each minute's close from 2 to 13 minutes in, and can't see the few-second jumps the live alerts can (like a 27¢ ask that was 31¢ five seconds later). "Right after the signal" fills at the next minute's first quote; "1 minute later" fills at that minute's close. Every buy and sell is 1¢ worse than the quote. Fees are Kalshi's 0.07 × contracts × price × (1 − price), rounded up to the cent, on each buy and sell, with none on the payout. The fair chance uses Coinbase prices, while Kalshi settles on CF Benchmarks' index, so a close window can go the other way. Results are saved in this browser; Kalshi's minute prices for past windows are kept so later runs are faster.</p>
-    <h2 style="margin-top:12px">Rule changes</h2>
+    </table></div></details>
+    <details><summary>How the test works</summary>
+    <p class="note">Kalshi's past prices come in 1-minute steps, so the test checks for a buy at each minute's close from 2 to 13 minutes in and can't see few-second jumps (like a 27¢ ask that was 31¢ five seconds later). "Right after the signal" fills at the next minute's first quote; "1 minute later" at that minute's close. Every buy and sell is 1¢ worse than the quote. Fees are Kalshi's 0.07 × contracts × price × (1 − price), rounded up to the cent, on each buy and sell, none on the payout. "Hold + next window" buys the same side again 1 minute into the next window, so it risks $20. The fair chance uses Coinbase prices, while Kalshi settles on CF Benchmarks' index. Results stay in this browser.</p></details>
+    </div>
+  </section>
+
+  <section class="tab" id="tMarket" role="tabpanel" hidden>
+    <h2>Live lean</h2>
+    <div class="lean"><div class="arrow flat" id="leanArrow">·</div><div><div class="num flat" id="leanTxt">Gathering data…</div><div class="note" id="leanWhy">&nbsp;</div></div></div>
+    <div class="mets">
+      <div class="met"><small class="note">Fair chance of Up</small><div class="num" id="fair">…</div><div class="note" id="fairVs">&nbsp;</div></div>
+      <div class="met"><small class="note">BTC traded this window</small><div class="num" id="cvol">…</div><div class="note">Coinbase</div></div>
+    </div>
+    <div class="row" style="margin:14px 0 0"><span>Buyers <b class="up" id="buyPct">…</b></span><span><b class="down" id="sellPct">…</b> Sellers</span></div>
+    <div class="bar" id="bsBar"></div>
+    <p class="note" id="bsNote">Coinbase volume, last minute</p>
+    <div class="mets">
+      <div class="met"><small class="note">Buying vs usual</small><div class="num up" id="bSpd">…</div><div class="mini"><i id="bSpdBar" style="width:0;background:var(--up)"></i></div></div>
+      <div class="met"><small class="note">Selling vs usual</small><div class="num down" id="sSpd">…</div><div class="mini"><i id="sSpdBar" style="width:0;background:var(--down)"></i></div></div>
+    </div>
+    <p class="note" id="kvol">&nbsp;</p>
+    <h2 style="margin-top:16px">Last 16 windows</h2>
+    <svg id="candles" height="220" role="img" aria-label="Recent 15-minute Bitcoin candles"></svg>
+    <div class="chips" id="results"></div>
+    <p class="note" id="ind">&nbsp;</p>
+    <h2 style="margin-top:16px">Polymarket</h2>
+    <div class="odds">
+      <div class="odd"><small class="note">Up</small><div class="num up" id="pUp">…</div></div>
+      <div class="odd"><small class="note">Down</small><div class="num down" id="pDn">…</div></div>
+    </div>
+    <p class="note" id="pNote">&nbsp;</p>
+  </section>
+
+  <section class="tab" id="tRules" role="tabpanel" hidden>
+    <h2>Alert settings</h2>
+    <label class="note">Buy alert when the gap after fees is at least
+      <select id="gapMin"><option value="0.05">5¢</option><option value="0.08" selected>8¢</option><option value="0.12">12¢</option><option value="0.2">20¢</option></select>
+    </label>
+    <h2 style="margin-top:16px">How alerts work (rules v2)</h2>
+    <ul class="note" style="padding-left:18px">
+      <li><b>Buy:</b> Kalshi's ask is below the fair chance by your gap or more, after the fee, for 3 seconds. Not in the first minute or last 90 seconds. One open trade at a time.</li>
+      <li><b>Buy fill:</b> 5 seconds later at the ask. Skipped if the edge is gone by then.</li>
+      <li><b>Sell:</b> only when the bid after the fee beats the fair chance and what you paid, checked again at the fill. The fair chance moving alone doesn't sell. Otherwise held to Kalshi's result.</li>
+      <li><b>P/L:</b> $10 per buy, ask to buy and bid to sell, Kalshi's fee on each fill, 1¢ worse if the book is thin. Each trade splits into price move, fill delay, spread and fees.</li>
+      <li><b>Lean:</b> mostly how far Bitcoin is from the price to beat, with the time left and recent swings. It is not a tip.</li>
+    </ul>
+    <h2 style="margin-top:16px">Rule changes</h2>
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.9: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
     </ul>
+    <p class="note" style="margin-top:16px">For information only. Nothing here predicts Bitcoin or tells you to trade. Kalshi settles on the CF Benchmarks index (last 60-second average) and Polymarket on Chainlink, so the Coinbase price here can differ a little. Data: Coinbase, Kalshi and Polymarket public data.</p>
   </section>
-  <div class="grid">
-    <div>
-      <section>
-        <h2>This window, second by second</h2>
-        <svg id="path" height="240" role="img" aria-label="Bitcoin price during this 15-minute window against the price to beat"></svg>
-        <p class="note" id="pathNote">Orange line: price to beat. The line is the Coinbase price for each second.</p>
-      </section>
-      <section>
-        <h2>Last 16 windows</h2>
-        <svg id="candles" height="220" role="img" aria-label="Recent 15-minute Bitcoin candles"></svg>
-        <div class="chips" id="results"></div>
-        <p class="note" id="ind">&nbsp;</p>
-      </section>
-    </div>
-    <div>
-      <section>
-        <h2>Kalshi odds</h2>
-        <div class="odds">
-          <div class="odd"><small class="note">Up (Yes)</small><div class="num up" id="kUp">…</div><div class="note" id="kUpBa">&nbsp;</div></div>
-          <div class="odd"><small class="note">Down (No)</small><div class="num down" id="kDn">…</div><div class="note" id="kDnBa">&nbsp;</div></div>
-        </div>
-        <p class="note" id="kvol">&nbsp;</p>
-      </section>
-      <section>
-        <div class="row"><h2 style="margin:0">Big Kalshi trades this window</h2>
-          <label class="note">Min size
-            <select id="min"><option value="0">Any size</option><option value="1">$1+</option><option value="10">$10+</option><option value="25">$25+</option><option value="50">$50+</option><option value="200" selected>$200+</option><option value="500">$500+</option><option value="1000">$1,000+</option><option value="5000">$5,000+</option></select>
-          </label>
-        </div>
-        <div class="bar" id="flow"></div>
-        <p class="note" id="flowTxt">&nbsp;</p>
-        <div class="met" style="margin-bottom:10px"><small class="note">Unusual activity this window</small><ul id="unusual" style="margin:6px 0 0;padding-left:18px;font-size:14px"><li class="note">Waiting for trades…</li></ul></div>
-        <div class="scroll"><table>
-          <thead><tr><th>Time</th><th>Trade</th><th class="r">Price</th><th class="r">Contracts</th><th class="r">Amount</th></tr></thead>
-          <tbody id="trades"><tr><td colspan="5" class="note">Loading…</td></tr></tbody>
-        </table></div>
-        <p class="note">Kalshi's public trades only say which way the person who took the trade ended up: toward Up or toward Down. Buying Down and selling Up show the same way, and Kalshi doesn't say whether a trade opened or closed someone's position, or who placed it.</p>
-      </section>
-      <section>
-        <h2>Polymarket, for comparison</h2>
-        <div class="odds">
-          <div class="odd"><small class="note">Up</small><div class="num up" id="pUp">…</div></div>
-          <div class="odd"><small class="note">Down</small><div class="num down" id="pDn">…</div></div>
-        </div>
-        <p class="note" id="pNote">&nbsp;</p>
-      </section>
-    </div>
-  </div>
-  <footer>
-    For information only. Nothing here predicts where Bitcoin goes or tells you to trade. Kalshi settles these markets on the CF Benchmarks Bitcoin index (an average of its last 60 seconds), and Polymarket on Chainlink's price, so the Coinbase price shown here can differ a little from what decides the result. Data: Coinbase, Kalshi and Polymarket public market data. Refreshes on its own, and reloads itself when a new version is posted. <span id="ver"></span>
-  </footer>
+
+  <footer><span id="ver"></span></footer>
 </main>
 
 <script>
@@ -251,7 +276,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.8';
+const VERSION = '2026-12-22.9';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -703,7 +728,7 @@ $('alertsOn').addEventListener('click', async () => {
   let note = 'Sound on.';
   if ('Notification' in window) { try { const r = await Notification.requestPermission(); note += r === 'granted' ? ' Notifications on.' : ' Notifications off in this browser.'; } catch {} }
   else note += ' No notifications in this browser.';
-  $('alertsOn').textContent = note; beep(true);
+  $('alertsOn').textContent = note.replace(' Notifications on.', ' Alerts on.'); beep(true);
 });
 function kFlow60() {
   const now = Date.now() / 1000; let u = 0, d = 0;
@@ -741,7 +766,7 @@ let lastShown = '';
 function showAlert(t, sub, why, on) {
   const key = t + sub + why.join('|'); if (key === lastShown) return; lastShown = key;
   $('alertTxt').textContent = t; $('alertSub').textContent = sub;
-  $('alertWhy').innerHTML = why.map(x => `<li>${esc(x)}</li>`).join('');
+  $('alertWhy').innerHTML = why.map(x => `<li>${esc(x)}</li>`).join(''); $('alertWhy').parentNode.hidden = !why.length;
   $('alertBox').className = 'alert' + (on ? ' on' : '');
 }
 // Rules v2 (version 2026-12-22.7). Rules v1 ran from version 2026-12-22.5; see the rule change log on the page.
@@ -771,7 +796,7 @@ function drawLivePL() {
     const c = 10 / cur.inP, b = sideQ(cur.side, k).bid, feeIn = feeCents(c, cur.inP);
     const v = b > 0 ? c * b - feeCents(c, b) - 10 - feeIn : -10 - feeIn;
     $('plOpen').textContent = m$(v); $('plOpen').className = 'num ' + (v >= 0 ? 'up' : 'down');
-    $('plOpenSub').textContent = `${NM(cur.side)} bought at ${pct(cur.inP)}, bid now ${pct(b)}. Held to the end it pays $${c.toFixed(2)} if ${NM(cur.side)} wins, $0 if not.`;
+    $('plOpenSub').textContent = `${NM(cur.side)} at ${pct(cur.inP)}, bid ${pct(b)}. Pays $${c.toFixed(2)} if ${NM(cur.side)} wins.`;
   } else {
     $('plOpen').textContent = 'None open'; $('plOpen').className = 'num';
     $('plOpenSub').textContent = cur ? 'Waiting for Kalshi prices.' : ' ';
@@ -781,11 +806,11 @@ function drawLivePL() {
   const show = (id, list, extra) => {
     const tot = list.reduce((x, y) => x + y.pl, 0), wins = list.filter(x => x.pl > 0).length;
     $(id).textContent = m$(tot); $(id).className = 'num ' + (list.length ? (tot >= 0 ? 'up' : 'down') : '');
-    $(id + 'Sub').textContent = list.length ? `${list.length} finished trade${list.length === 1 ? '' : 's'}, ${wins} made money${extra}` : 'No finished trades yet';
+    $(id + 'Sub').textContent = list.length ? `${list.length} trade${list.length === 1 ? '' : 's'}, ${wins} won${extra}` : 'No trades yet';
   };
   show('plToday', fin.filter(x => x.t * 1000 >= day.getTime()), '');
   const v1n = fin.filter(x => x.e.rules !== 'v2').length;
-  show('plAll', fin, v1n ? ` (${v1n} under the first rules)` : '');
+  show('plAll', fin, v1n ? ` (${v1n} on first rules)` : '');
 }
 function alertsTick() {
   const now = Date.now() / 1000, left = st.start + W - now, k = st.k, a = loadAl();
@@ -794,7 +819,7 @@ function alertsTick() {
   for (const e of a) if (e.start !== st.start && e.outP == null && !e.held && !e.missed && !e.skipped) { if (e.inP == null) e.missed = true; else e.held = true; if (e.sellT) e.sellT = null; changed = true; }
   const fair = fairUp();
   const fresh = k && now - k.at < 15 && st.ptbRank >= 3 && fair != null && st.hour && st.price != null;
-  if (!fresh) { if (changed) { saveAl(a); drawAlerts(); } showAlert('Alerts are waiting for data', 'They need the Kalshi market, its target price, and Coinbase prices.', [], false); return; }
+  if (!fresh) { if (changed) { saveAl(a); drawAlerts(); } showAlert('Alerts are waiting for data', 'Waiting for Kalshi and Coinbase prices.', [], false); return; }
   const fs = side => side === 'up' ? fair : 1 - fair;
   const cur = a.find(e => e.start === st.start && e.outP == null && !e.held && !e.missed && !e.skipped);
   // 1. Paper buy fills 5 seconds after the alert, and only if the edge still clears your setting at that price.
@@ -826,7 +851,7 @@ function alertsTick() {
     if (b > 0 && net >= f && net > cost) {
       const why = `Sell opportunity: selling at the ${pct(b)} bid nets ${(net * 100).toFixed(1)}¢ a contract after the fee. That's at least the ${Math.round(f * 100)}% fair chance of a $1 payout, and more than the ${(cost * 100).toFixed(1)}¢ paid with fees.`;
       cur.sellT = now; cur.sellWhy = reasons(cur.side, 'sell', why); changed = true;
-      showAlert(`Sell alert: ${NM(cur.side)} (paper)`, `${why} Paper sell fills at the bid in 5 seconds if it still makes money. Not a sure thing.`, cur.sellWhy, true);
+      showAlert(`Sell alert: ${NM(cur.side)} (paper)`, `${why} Fills at the bid in 5 seconds if it still makes money.`, cur.sellWhy, true);
       beep(false); notify(`Sell alert: ${NM(cur.side)} (paper)`, why);
     } else {
       // The buy's reason fading is logged once, but it isn't a sell.
@@ -835,7 +860,7 @@ function alertsTick() {
         cur.invalidT = now; changed = true;
         cur.invalidWhy = `Buy reason no longer holds: fair chance ${Math.round(f * 100)}%, Kalshi asks ${pct(ask)}, a gap of ${Math.round(gapNow * 100)}¢ after the fee, below your ${Math.round(cur.gapSet * 100)}¢ setting. Not a sell: selling at the ${pct(b)} bid would net ${(net * 100).toFixed(1)}¢ against ${(cost * 100).toFixed(1)}¢ paid.`;
       }
-      showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, `Fair chance ${Math.round(f * 100)}%, bid ${pct(b)} (nets ${(net * 100).toFixed(1)}¢ after the fee; paid ${(cost * 100).toFixed(1)}¢ with fees). A sell alert shows when the bid after the fee beats both.` + (cur.invalidT ? ' The buy reason no longer holds, which alone isn\'t a sell.' : ''), [], true);
+      showAlert(`Holding paper ${NM(cur.side)} from ${pct(cur.inP)}`, `Fair ${Math.round(f * 100)}%, bid ${pct(b)} (${Math.round(net * 100)}¢ after fee), paid ${Math.round(cost * 100)}¢ with fees.` + (cur.invalidT ? ' Buy reason gone, still holding.' : ''), [], true);
     }
   } else if (!cur) {
     const mine = a.filter(e => e.start === st.start);
@@ -851,11 +876,11 @@ function alertsTick() {
         const why = reasons(side, 'buy');
         a.push({id: Math.round(now * 1000), rules: RULES, start: st.start, side, buyT: now, askAtAlert: p, bidAtAlert: q.bid, midAlert: midOf(q), fairIn: +fs(side).toFixed(3), gapSet: gapMin, buyWhy: why, inP: null, sellT: null, outP: null, held: false, missed: false, skipped: false, result: null});
         changed = true;
-        showAlert(`Buy alert: ${NM(side)} (paper)`, `Kalshi's ${NM(side)} price looks low against the fair chance. Paper buy fills at the ask in 5 seconds if the gap still clears your setting. Not a sure thing.`, why, true);
+        showAlert(`Buy alert: ${NM(side)} (paper)`, `${NM(side)} looks cheap against the fair chance. Fills at the ask in 5 seconds if the gap still holds.`, why, true);
         beep(true); notify(`Buy alert: ${NM(side)} (paper)`, `Kalshi ${pct(p)} vs fair ${Math.round(fs(side) * 100)}%`);
       }
     }
-    if (!fired && !lastShown.startsWith('Buy skipped')) showAlert('No alert right now', `A buy alert shows when Up or Down is at least ${Math.round(gapMin * 100)}¢ below the fair chance after fees for 3 seconds.`, [], false);
+    if (!fired && !lastShown.startsWith('Buy skipped')) showAlert('No alert right now', `Waiting for a gap of ${Math.round(gapMin * 100)}¢ or more after fees.`, [], false);
   }
   if (changed) { saveAl(a); drawAlerts(); }
 }
@@ -1173,6 +1198,16 @@ setInterval(loadPoly, 15000);
 setInterval(drawPath, 1000);
 loadHour(); loadFlow(); drawScore(); resolveScore();
 $('ver').textContent = 'Version ' + VERSION + '.';
+// Tabs: tap one to open it, tap again to close. The last one stays open on reload.
+function openTab(id) {
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false');
+  for (const t of document.querySelectorAll('.tab')) t.hidden = t.id !== id;
+  try { localStorage.setItem('qhb-tab', id || ''); } catch {}
+  if (id === 'tMarket') drawCandles();
+}
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => openTab(b.getAttribute('aria-selected') === 'true' ? '' : b.dataset.tab));
+try { const t = localStorage.getItem('qhb-tab'); if (t && document.getElementById(t)) openTab(t); } catch {}
+
 // GitHub Pages caches the page for a few minutes, so check a small file for a newer version and reload when there is one.
 async function checkVersion() {
   try {
