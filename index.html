@@ -162,7 +162,7 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
     </div>
   </div>
   <footer>
-    For information only. Nothing here predicts where Bitcoin goes or tells you to trade. Kalshi settles these markets on the CF Benchmarks Bitcoin index (an average of its last 60 seconds), and Polymarket on Chainlink's price, so the Coinbase price shown here can differ a little from what decides the result. Data: Coinbase, Kalshi and Polymarket public market data. Refreshes on its own.
+    For information only. Nothing here predicts where Bitcoin goes or tells you to trade. Kalshi settles these markets on the CF Benchmarks Bitcoin index (an average of its last 60 seconds), and Polymarket on Chainlink's price, so the Coinbase price shown here can differ a little from what decides the result. Data: Coinbase, Kalshi and Polymarket public market data. Refreshes on its own, and reloads itself when a new version is posted. <span id="ver"></span>
   </footer>
 </main>
 
@@ -172,6 +172,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
+const VERSION = '2026-12-22.3';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -243,7 +244,7 @@ async function loadKTrades() {
   const ticker = st.k.ticker, start = st.start;
   try {
     // Only ask for trades since the newest one already seen, and follow pages so busy windows aren't cut off.
-    const since = Math.max(start, st.tLast - 2);
+    const since = Math.floor(Math.max(start, st.tLast - 2)); // Kalshi wants whole seconds
     let cursor = '', pages = 0;
     do {
       const d = await getJSON(`${KAL}/markets/trades?ticker=${encodeURIComponent(ticker)}&min_ts=${since}&limit=1000` + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
@@ -541,6 +542,15 @@ setInterval(() => loadKalshi().then(loadKTrades), 5000);
 setInterval(loadPoly, 15000);
 setInterval(drawPath, 3000);
 loadHour(); loadFlow(); drawScore(); resolveScore();
+$('ver').textContent = 'Version ' + VERSION + '.';
+// GitHub Pages caches the page for a few minutes, so check a small file for a newer version and reload when there is one.
+async function checkVersion() {
+  try {
+    const v = await getJSON('version.json?t=' + Date.now());
+    if (v && v.version && v.version !== VERSION) location.replace(location.pathname + '?v=' + encodeURIComponent(v.version));
+  } catch {}
+}
+setInterval(checkVersion, 60000); checkVersion();
 setInterval(loadHour, 60000);
 setInterval(loadFlow, 2000);
 setInterval(() => { drawLean(); snapshot(); }, 1000);
