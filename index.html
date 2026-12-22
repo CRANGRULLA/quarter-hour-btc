@@ -179,10 +179,11 @@ function setPtb(v, from, rank) {
 }
 async function loadKalshi() {
   try {
-    const d = await getJSON(KAL + '/markets?series_ticker=KXBTC15M&status=open');
+    const end = st.start + W;
+    const d = await getJSON(`${KAL}/markets?series_ticker=KXBTC15M&min_close_ts=${end - 1}&max_close_ts=${end + 1}`);
     const now = Date.now() / 1000, ms = d.markets || [];
-    const t = m => Date.parse(m.open_time) / 1000;
-    const m = ms.find(m => t(m) === st.start) || ms.find(m => t(m) <= now && Date.parse(m.close_time) / 1000 > now);
+    const t = m => Date.parse(m.open_time) / 1000, c = m => Date.parse(m.close_time) / 1000;
+    const m = ms.find(m => c(m) === end) || ms.find(m => t(m) === st.start) || ms.find(m => t(m) <= now && c(m) > now);
     if (!m) { showErr('k', 'Kalshi has no open 15-minute Bitcoin market right now.'); return; }
     const n = v => v == null || v === '' ? NaN : +v;
     st.k = {ticker: m.ticker, yb: n(m.yes_bid_dollars), ya: n(m.yes_ask_dollars), nb: n(m.no_bid_dollars), na: n(m.no_ask_dollars), last: n(m.last_price_dollars), vol: n(m.volume_fp ?? m.volume)};
