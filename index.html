@@ -68,6 +68,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 [hidden]{display:none!important}
 header{padding:14px 0 16px}
 .hero{gap:10px;margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:420px){.stat .num{font-size:17px!important}}
 @media(max-width:600px){.hero{gap:6px}.stat{padding:8px 10px}.stat .num{font-size:20px}.stat .sub{font-size:12px}.stat small{font-size:12px}header h1{font-size:24px}#win{font-size:13px}}
 .stat{padding:10px 14px}
 .stat .num{font-size:clamp(26px,5vw,38px)}
@@ -263,7 +264,7 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
-      <li><b>Dec 22, 2026, version 2026-12-22.10: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.10 and .11: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
     </ul>
     <p class="note" style="margin-top:16px">For information only. Nothing here predicts Bitcoin or tells you to trade. Kalshi settles on the CF Benchmarks index (last 60-second average) and Polymarket on Chainlink, so the Coinbase price here can differ a little. Data: Coinbase, Kalshi and Polymarket public data.</p>
   </section>
@@ -277,7 +278,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.10';
+const VERSION = '2026-12-22.11';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
