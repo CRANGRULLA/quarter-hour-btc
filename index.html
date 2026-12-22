@@ -200,6 +200,13 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
       <thead><tr><th class="r">#</th><th>Exit plan</th><th class="r">Net P/L</th><th class="r">Up</th><th class="r">Down</th><th class="r">Trades</th><th class="r">Won</th><th class="r">Per trade</th><th class="r">vs current</th><th class="r">vs first rules</th></tr></thead>
       <tbody id="btRank"><tr><td colspan="10" class="note">Run the test to fill this in.</td></tr></tbody>
     </table></div>
+    <h2 style="margin-top:16px">Skip buys under 25¢?</h2>
+    <p class="note" id="btCmpNote">Run the test to fill this in.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Exit plan</th><th class="r">Current buys</th><th class="r">Skip under 25¢</th><th class="r">Difference</th></tr></thead>
+      <tbody id="btCmp"></tbody>
+    </table></div>
+    <p class="note">Test only. The live alerts still use the current buy rule.</p>
     <details><summary>Where the money went</summary>
     <div class="scroll"><table>
       <thead><tr><th>Exit plan</th><th class="r">Price move</th><th class="r">Fill delay</th><th class="r">Spread</th><th class="r">Fees</th><th class="r">Net</th></tr></thead>
@@ -264,6 +271,7 @@ footer{color:var(--soft);font-size:13px;padding-bottom:30px}
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.10 and .11: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
     </ul>
     <p class="note" style="margin-top:16px">For information only. Nothing here predicts Bitcoin or tells you to trade. Kalshi settles on the CF Benchmarks index (last 60-second average) and Polymarket on Chainlink, so the Coinbase price here can differ a little. Data: Coinbase, Kalshi and Polymarket public data.</p>
@@ -278,7 +286,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.11';
+const VERSION = '2026-12-22.12';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -1054,7 +1062,7 @@ function runPlan(plan, en, ctx) {
   const p2 = Math.min(0.99, nq.ask + 0.01), c2 = 10 / p2, f2 = feeCents(c2, p2), s2 = settleVal(next, side), mid2 = midOf(nq);
   return {pl: r.pl + c2 * s2 - f2 - 10, exitT: next.e, exitP: null, reason: `${r.reason}, then bought ${NM(side)} at ${pct(p2)} next window and held (${next.result === 'yes' ? 'Up' : 'Down'})`, move: r.move + c2 * (s2 - mid2), delay: r.delay, spread: r.spread + c2 * (p2 - mid2), fees: r.fees + f2};
 }
-function btEntries(m, q, cb, slow, gap) {
+function btEntries(m, q, cb, slow, gap, floor = 0) {
   // Same buy rule as live: gap after fee at least your setting. Checked at each minute's close from 2 to 13 minutes in.
   const out = [];
   for (let k = 1; k <= 12 && out.filter(x => !x.skipped).length === 0 && out.length < 3; k++) {
@@ -1062,7 +1070,7 @@ function btEntries(m, q, cb, slow, gap) {
     let best = null;
     for (const side of ['up', 'down']) {
       const sq = sideOf(q(k, 'close'), side), f = fairAt(cb, m, T, side);
-      if (!sq || f == null || !(sq.ask > 0.03 && sq.ask < 0.97)) continue;
+      if (!sq || f == null || !(sq.ask > 0.03 && sq.ask < 0.97) || sq.ask < floor) continue;
       const edge = f - sq.ask - 0.07 * sq.ask * (1 - sq.ask);
       if (edge >= gap && (!best || edge > best.edge)) best = {side, sq, f, edge};
     }
@@ -1071,13 +1079,15 @@ function btEntries(m, q, cb, slow, gap) {
     if (!fq) continue;
     const fillP = Math.min(0.99, fq.ask + 0.01), fFill = slow ? fairAt(cb, m, T + 60, best.side) : best.f;
     const edgeFill = fFill == null ? -1 : fFill - fillP - 0.07 * fillP * (1 - fillP);
-    const en = {ticker: m.ticker, s: m.s, side: best.side, sigT: T, sigAsk: best.sq.ask, fairSig: best.f, midAlert: midOf(best.sq), fillT: T + (slow ? 60 : 0), fillP, midIn: midOf(fq), fairFill: fFill, firstJ: k + 1, skipped: edgeFill < gap};
-    if (en.skipped) en.skipWhy = `Edge gone at fill: ${pct(fillP)} against a ${Math.round((fFill ?? 0) * 100)}% fair chance is a ${Math.round(edgeFill * 100)}¢ gap after the fee`;
+    const en = {ticker: m.ticker, s: m.s, side: best.side, sigT: T, sigAsk: best.sq.ask, fairSig: best.f, midAlert: midOf(best.sq), fillT: T + (slow ? 60 : 0), fillP, midIn: midOf(fq), fairFill: fFill, firstJ: k + 1, skipped: edgeFill < gap || fillP < floor};
+    if (fillP < floor) en.skipWhy = `Under ${Math.round(floor * 100)}¢ at fill: ${pct(fillP)}`;
+    else if (en.skipped) en.skipWhy = `Edge gone at fill: ${pct(fillP)} against a ${Math.round((fFill ?? 0) * 100)}% fair chance is a ${Math.round(edgeFill * 100)}¢ gap after the fee`;
     out.push(en);
     if (en.skipped) k++; // like live: look again after a skip, at most 3 tries a window
   }
   return out;
 }
+const FLOOR = 0.25; // test-only buy rule: no buys under 25¢
 async function runBT() {
   const btn = $('btRun'); btn.disabled = true; relayOld = false;
   const n = +$('btRange').value, slow = $('btFill').value === 'slow', trail = +$('btTrail').value, gap = +$('gapMin').value;
@@ -1111,14 +1121,14 @@ async function runBT() {
       const next = byS.get(m.e), nRows = next && rowsBy.get(next.ticker);
       return {m, q: quotes(rows, m.s), cb, slow, trail, gap, next, qNext: nRows ? quotes(nRows, next.s) : null};
     };
-    const trades = [], testFrom = lastEnd - n * W;
+    const trades = [], trades25 = [], testFrom = lastEnd - n * W;
     for (const m of ms) {
       if (m.s < testFrom || !m.result) continue;
       const ctx = ctxOf(m); if (!ctx) continue;
-      for (const en of btEntries(m, ctx.q, cb, slow, gap)) {
+      for (const [list, floor] of [[trades, 0], [trades25, FLOOR]]) for (const en of btEntries(m, ctx.q, cb, slow, gap, floor)) {
         en.r = {};
         if (!en.skipped) for (const p of PLANS) en.r[p.id] = runPlan(p.id, en, ctx);
-        trades.push(en);
+        list.push(en);
       }
     }
     // Live paper trades, replayed from their real fills.
@@ -1132,7 +1142,7 @@ async function runBT() {
       const r = {}; for (const p of PLANS) r[p.id] = runPlan(p.id, en, {...ctx, gap: e.gapSet ?? gap});
       replay.push({id: e.id, buyT: e.buyT, side: e.side, inP: e.inP, rules: e.rules === 'v2' ? 'v2' : 'v1', livePL: alPL(e), liveHow: e.outP != null ? `sold at ${pct(e.outP)}` : e.held ? 'held to the result' : 'open', r});
     }
-    BT = {at: Date.now() / 1000, n, slow, trail, gap, windows: ms.filter(m => m.s >= testFrom && m.result).length, loaded: rowsBy.size, fails, trades, replay};
+    BT = {at: Date.now() / 1000, n, slow, trail, gap, windows: ms.filter(m => m.s >= testFrom && m.result).length, loaded: rowsBy.size, fails, trades, trades25, replay};
     try { localStorage.setItem(BTK, JSON.stringify(BT)); } catch {}
     drawBT();
   } catch (e) { status('The test could not finish: ' + e.message); }
@@ -1154,18 +1164,25 @@ function drawBT() {
   $('btRank').innerHTML = sums.map(({p, s}, i) => `<tr><td class="r">${i + 1}</td><td><b>${esc(p.name)}</b><div class="note">${esc(p.how)}</div></td><td class="r ${s.net >= 0 ? 'up' : 'down'}"><b>${s.n ? esc(m$(s.net)) : '—'}</b></td><td class="r">${s.n ? esc(m$(side(p.id, 'up'))) : '—'}</td><td class="r">${s.n ? esc(m$(side(p.id, 'down'))) : '—'}</td><td class="r">${s.n}</td><td class="r">${s.n ? `${s.wins} (${Math.round(s.wins / s.n * 100)}%)` : '—'}</td><td class="r">${s.n ? esc(m$(s.net / s.n)) : '—'}</td><td class="r">${p.id === 'a' ? 'baseline' : diff(p.id, 'a') == null ? '—' : esc(m$(diff(p.id, 'a')))}</td><td class="r">${p.id === 'b' ? 'baseline' : diff(p.id, 'b') == null ? '—' : esc(m$(diff(p.id, 'b')))}</td></tr>`).join('') || '<tr><td colspan="10" class="note">No filled test trades.</td></tr>';
   $('btBrk').innerHTML = sums.map(({p, s}) => `<tr><td>${esc(p.name)}</td><td class="r">${s.n ? esc(m$(s.move)) : '—'}</td><td class="r">${s.n ? esc(m$(-s.delay)) : '—'}</td><td class="r">${s.n ? esc(m$(-s.spread)) : '—'}</td><td class="r">${s.n ? esc(m$(-s.fees)) : '—'}</td><td class="r"><b>${s.n ? esc(m$(s.net)) : '—'}</b></td></tr>`).join('');
   const cell = r => r ? `<td class="r ${r.pl >= 0 ? 'up' : 'down'}" title="${esc(r.reason)}">${esc(m$(r.pl))}</td>` : '<td class="r note">—</td>';
+  if (BT.trades25) {
+    const f25 = BT.trades25.filter(t => !t.skipped);
+    $('btCmpNote').textContent = `Current buy rule: ${filled.length} trade${filled.length === 1 ? '' : 's'}. Skip under 25¢: ${f25.length} trade${f25.length === 1 ? '' : 's'}, from the same windows and prices.` + (f25.length < 30 ? ' Too few trades to trust yet.' : '');
+    const c = PLANS.map(p => ({p, a: btSum(filled, p.id), b: btSum(f25, p.id)})).sort((x, y) => y.b.net - x.b.net);
+    const v = (x, y) => x.n ? esc(m$(y)) : '—';
+    $('btCmp').innerHTML = c.map(({p, a, b}) => `<tr><td>${esc(p.name)}</td><td class="r ${a.net >= 0 ? 'up' : 'down'}">${v(a, a.net)}<div class="note">${a.n ? `${a.wins} of ${a.n} won` : ''}</div></td><td class="r ${b.net >= 0 ? 'up' : 'down'}"><b>${v(b, b.net)}</b><div class="note">${b.n ? `${b.wins} of ${b.n} won` : 'no trades'}</div></td><td class="r">${a.n || b.n ? esc(m$(b.net - a.net)) : '—'}</td></tr>`).join('');
+  } else { $('btCmpNote').textContent = 'Run the test again to fill this in.'; $('btCmp').innerHTML = ''; }
   $('btLive').innerHTML = BT.replay.length ? BT.replay.map(x => `<tr><td>${esc(new Date(x.buyT * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))} <span class="${x.side}">${NM(x.side)}</span> at ${esc(pct(x.inP))} <span class="note">rules ${x.rules}</span></td><td class="r ${x.livePL >= 0 ? 'up' : 'down'}">${x.livePL == null ? '—' : esc(m$(x.livePL))}<div class="note">${esc(x.liveHow)}</div></td>${PLANS.map(p => cell(x.r[p.id])).join('')}</tr>`).join('') : `<tr><td colspan="${2 + PLANS.length}" class="note">No finished live paper trades in the last 3 days yet.</td></tr>`;
   $('btTrades').innerHTML = tr.length ? tr.slice().reverse().map(t => `<tr><td>${esc(new Date(t.s * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))}</td><td><span class="${t.side}">${NM(t.side)}</span></td><td class="r">${esc(pct(t.sigAsk))} vs ${Math.round(t.fairSig * 100)}%</td><td class="r">${t.skipped ? `<span class="note">skipped</span>` : esc(pct(t.fillP))}</td>${t.skipped ? `<td colspan="${PLANS.length}" class="note">${esc(t.skipWhy)}. No trade.</td>` : PLANS.map(p => cell(t.r[p.id])).join('')}</tr>`).join('') : `<tr><td colspan="${4 + PLANS.length}" class="note">No buy signals in these windows at this gap setting.</td></tr>`;
 }
 function btCsv() {
   if (!BT) return;
-  const head = ['window_start', 'ticker', 'side', 'signal_time', 'signal_ask', 'fair_at_signal', 'fill_time', 'fill_price', 'skipped', 'skip_reason', 'plan', 'exit_time', 'exit_price', 'exit_reason', 'pl', 'price_move', 'fill_delay_cost', 'spread_cost', 'fees'];
+  const head = ['buy_rule', 'window_start', 'ticker', 'side', 'signal_time', 'signal_ask', 'fair_at_signal', 'fill_time', 'fill_price', 'skipped', 'skip_reason', 'plan', 'exit_time', 'exit_price', 'exit_reason', 'pl', 'price_move', 'fill_delay_cost', 'spread_cost', 'fees'];
   const iso = t => t ? new Date(t * 1000).toISOString() : '';
   const f = v => v == null ? '' : (+v).toFixed(4);
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [head.join(',')];
-  for (const t of BT.trades) {
-    const base = [iso(t.s), t.ticker, t.side, iso(t.sigT), f(t.sigAsk), f(t.fairSig), iso(t.fillT), f(t.fillP), t.skipped ? 'yes' : 'no', q(t.skipWhy)];
+  for (const [rule, list] of [['current', BT.trades], ['skip_under_25c', BT.trades25 || []]]) for (const t of list) {
+    const base = [rule, iso(t.s), t.ticker, t.side, iso(t.sigT), f(t.sigAsk), f(t.fairSig), iso(t.fillT), f(t.fillP), t.skipped ? 'yes' : 'no', q(t.skipWhy)];
     if (t.skipped) { lines.push([...base, '', '', '', '', '', '', '', '', ''].join(',')); continue; }
     for (const p of PLANS) { const r = t.r[p.id]; lines.push([...base, q(p.name), iso(r?.exitT), f(r?.exitP), q(r?.reason), f(r?.pl), f(r?.move), f(r && -r.delay), f(r && -r.spread), f(r && -r.fees)].join(',')); }
   }
