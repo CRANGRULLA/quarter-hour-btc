@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quarter Hour BTC</title>
+<meta name="claude:search" content="A free live dashboard for 15-minute Bitcoin up or down windows. It shows the live Bitcoin price, a countdown to the end of the window, the starting price to beat, Kalshi's Up and Down odds, the biggest Kalshi trades in the window and Polymarket's odds for comparison. Sky blue and orange, with a minute-by-minute price chart and recent 15-minute candles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Outfit:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1fb);--soft:light-dark(#4a5d78,#9fb4cc);--sky:#4fb3e8;--band:light-dark(#4fb3e8,#123252);--bandink:light-dark(#0b1726,#ffffff);--panel:light-dark(#eef7fd,#12233a);--line:light-dark(#cfe3f2,#23395a);--up:light-dark(#0f8a5f,#3ddc97);--down:light-dark(#c62f2f,#ff6b6b);--acc:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:Outfit,Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h2{font-size:22px;margin-bottom:12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:var(--band);color:var(--bandink);padding:20px 0 26px}
+header .top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+header h1{font-size:clamp(28px,5vw,44px)}
+#win{font-size:15px;opacity:.85}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin-top:18px}
+.stat{background:light-dark(#ffffffcc,#0b172699);color:var(--ink);border-radius:14px;padding:14px 16px}
+.stat small{display:block;color:var(--soft);font-size:13px}
+.stat .num{font-size:clamp(30px,6vw,46px);margin-top:4px}
+.stat .sub{font-size:14px;margin-top:4px}
+.up{color:var(--up)}.down{color:var(--down)}.acc{color:var(--acc)}
+main{padding:22px 0 40px}
+.grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border-radius:14px;padding:16px;margin-bottom:18px}
+svg{display:block;width:100%}
+.odds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.odd{border-radius:12px;padding:12px;background:var(--bg)}
+.odd .num{font-size:34px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:10px 0 4px}
+.bar i{display:block;height:100%}
+.note{color:var(--soft);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:600;font-size:13px}
+td.r,th.r{text-align:right}
+.scroll{overflow-x:auto;max-height:420px;overflow-y:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+select{font:16px Inter,system-ui,sans-serif;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--bg)}
+.err{background:light-dark(#fff1e6,#3a2412);color:var(--ink);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;display:none}
+footer{color:var(--soft);font-size:13px;padding-bottom:30px}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>Quarter Hour BTC</h1>
+      <div id="win">Finding the current 15-minute window…</div>
+    </div>
+    <div class="hero">
+      <div class="stat"><small>Bitcoin now (Coinbase)</small><div class="num" id="price">…</div><div class="sub" id="move">&nbsp;</div></div>
+      <div class="stat"><small>Price to beat</small><div class="num" id="ptb">…</div><div class="sub" id="ptbsrc">&nbsp;</div></div>
+      <div class="stat"><small>Time left in this window</small><div class="num acc" id="clock">--:--</div><div class="sub" id="next">&nbsp;</div></div>
+    </div>
+    <div class="err" id="err"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="grid">
+    <div>
+      <section>
+        <h2>This window, minute by minute</h2>
+        <svg id="path" height="240" role="img" aria-label="Bitcoin price during this 15-minute window against the price to beat"></svg>
+        <p class="note">Orange line: price to beat. Each dot is one minute of Coinbase prices.</p>
+      </section>
+      <section>
+        <h2>Last 16 windows</h2>
+        <svg id="candles" height="220" role="img" aria-label="Recent 15-minute Bitcoin candles"></svg>
+        <div class="chips" id="results"></div>
+        <p class="note" id="ind">&nbsp;</p>
+      </section>
+    </div>
+    <div>
+      <section>
+        <h2>Kalshi odds</h2>
+        <div class="odds">
+          <div class="odd"><small class="note">Up (Yes)</small><div class="num up" id="kUp">…</div><div class="note" id="kUpBa">&nbsp;</div></div>
+          <div class="odd"><small class="note">Down (No)</small><div class="num down" id="kDn">…</div><div class="note" id="kDnBa">&nbsp;</div></div>
+        </div>
+        <p class="note" id="kvol">&nbsp;</p>
+      </section>
+      <section>
+        <div class="row"><h2 style="margin:0">Big Kalshi trades this window</h2>
+          <label class="note">Min size
+            <select id="min"><option value="50">$50+</option><option value="200" selected>$200+</option><option value="500">$500+</option><option value="1000">$1,000+</option><option value="5000">$5,000+</option></select>
+          </label>
+        </div>
+        <div class="bar" id="flow"></div>
+        <p class="note" id="flowTxt">&nbsp;</p>
+        <div class="scroll"><table>
+          <thead><tr><th>Time</th><th>Trade</th><th class="r">Price</th><th class="r">Contracts</th><th class="r">Amount</th></tr></thead>
+          <tbody id="trades"><tr><td colspan="5" class="note">Loading…</td></tr></tbody>
+        </table></div>
+        <p class="note">Kalshi doesn't show who placed a trade, only its size and side.</p>
+      </section>
+      <section>
+        <h2>Polymarket, for comparison</h2>
+        <div class="odds">
+          <div class="odd"><small class="note">Up</small><div class="num up" id="pUp">…</div></div>
+          <div class="odd"><small class="note">Down</small><div class="num down" id="pDn">…</div></div>
+        </div>
+        <p class="note" id="pNote">&nbsp;</p>
+      </section>
+    </div>
+  </div>
+  <footer>
+    For information only. Nothing here predicts where Bitcoin goes or tells you to trade. Kalshi settles these markets on the CF Benchmarks Bitcoin index (an average of its last 60 seconds), and Polymarket on Chainlink's price, so the Coinbase price shown here can differ a little from what decides the result. Data: Coinbase, Kalshi and Polymarket public market data. Refreshes on its own.
+  </footer>
+</main>
+
+<script>
+{
+const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
+const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
+const KAL = 'https://api.elections.kalshi.com/trade-api/v2';
+const W = 900;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const pct = p => p == null || isNaN(p) ? '…' : Math.round(p * 100) + '¢';
+const tm = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const tms = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit'});
+const errs = {};
+const st = {start: 0, price: null, ptb: null, ptbFrom: '', ptbRank: 0, k: null, pm: null, pmPtb: null, mins: [], candles: [], trades: []};
+
+function showErr(key, msg) {
+  if (msg) errs[key] = msg; else delete errs[key];
+  const list = Object.values(errs);
+  $('err').style.display = list.length ? 'block' : 'none';
+  $('err').textContent = list.join(' ');
+}
+async function getJSON(url) {
+  const r = await fetch(url, {cache: 'no-store'});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const parse = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } };
+const winStart = () => { const t = Math.floor(Date.now() / 1000); return t - t % W; };
+
+async function loadPrice() {
+  try {
+    const d = await getJSON(CB + '/ticker');
+    st.price = +d.price;
+    showErr('cb');
+    drawTop();
+  } catch (e) { showErr('cb', 'Could not reach Coinbase for the live price (' + e.message + ').'); }
+}
+async function loadMinutes() {
+  try {
+    const s = st.start;
+    const rows = await getJSON(`${CB}/candles?granularity=60&start=${new Date(s * 1000).toISOString()}&end=${new Date((s + W) * 1000).toISOString()}`);
+    st.mins = rows.map(r => ({t: r[0], lo: r[1], hi: r[2], op: r[3], cl: r[4]})).filter(r => r.t >= s).sort((a, b) => a.t - b.t);
+    if (st.mins.length) setPtb(st.mins[0].op, 'Coinbase open (estimate)', 1);
+    drawPath(); drawTop();
+  } catch (e) { showErr('cb1', 'Could not load minute prices (' + e.message + ').'); }
+}
+async function loadCandles() {
+  try {
+    const rows = await getJSON(CB + '/candles?granularity=900');
+    st.candles = rows.slice(0, 16).map(r => ({t: r[0], lo: r[1], hi: r[2], op: r[3], cl: r[4], v: r[5]})).reverse();
+    drawCandles();
+  } catch (e) { showErr('cb15', 'Could not load 15-minute candles (' + e.message + ').'); }
+}
+function setPtb(v, from, rank) {
+  if (v == null || isNaN(v) || rank < st.ptbRank) return;
+  st.ptb = +v; st.ptbFrom = from; st.ptbRank = rank;
+}
+async function loadKalshi() {
+  try {
+    const d = await getJSON(KAL + '/markets?series_ticker=KXBTC15M&status=open');
+    const now = Date.now() / 1000, ms = d.markets || [];
+    const t = m => Date.parse(m.open_time) / 1000;
+    const m = ms.find(m => t(m) === st.start) || ms.find(m => t(m) <= now && Date.parse(m.close_time) / 1000 > now);
+    if (!m) { showErr('k', 'Kalshi has no open 15-minute Bitcoin market right now.'); return; }
+    const n = v => v == null || v === '' ? NaN : +v;
+    st.k = {ticker: m.ticker, yb: n(m.yes_bid_dollars), ya: n(m.yes_ask_dollars), nb: n(m.no_bid_dollars), na: n(m.no_ask_dollars), last: n(m.last_price_dollars), vol: n(m.volume_fp ?? m.volume)};
+    if (m.floor_strike != null) setPtb(m.floor_strike, 'Kalshi target price', 3);
+    showErr('k');
+    drawKalshi(); drawTop(); drawPath();
+  } catch (e) { showErr('k', 'Could not reach Kalshi for this window\'s market (' + e.message + '). Price data still works.'); }
+}
+async function loadKTrades() {
+  if (!st.k?.ticker) return;
+  try {
+    const d = await getJSON(`${KAL}/markets/trades?ticker=${encodeURIComponent(st.k.ticker)}&min_ts=${st.start}&limit=1000`);
+    st.trades = (d.trades || []).map(x => {
+      const side = String(x.taker_outcome_side || x.taker_side || '').toLowerCase();
+      const yes = side === 'yes';
+      const price = +(yes ? x.yes_price_dollars : x.no_price_dollars);
+      const count = +(x.count_fp ?? x.count);
+      return {t: Date.parse(x.created_time) / 1000, yes, price, count, amt: price * count};
+    }).filter(x => !isNaN(x.amt) && x.t >= st.start).sort((a, b) => b.t - a.t);
+    showErr('kt');
+    drawTrades();
+  } catch (e) { showErr('kt', 'Could not load Kalshi trades (' + e.message + ').'); }
+}
+async function loadPoly() {
+  try {
+    const ev = await getJSON(GAMMA + 'btc-updown-15m-' + st.start);
+    const m = (ev.markets || [])[0];
+    const meta = parse(ev.eventMetadata) || {};
+    if (meta.priceToBeat) { st.pmPtb = +meta.priceToBeat; setPtb(meta.priceToBeat, 'Polymarket (Chainlink)', 2); }
+    if (m) {
+      const outs = parse(m.outcomes) || ['Up', 'Down'];
+      const pr = (parse(m.outcomePrices) || []).map(Number);
+      const iUp = Math.max(0, outs.indexOf('Up'));
+      st.pm = {up: pr[iUp], dn: pr[1 - iUp], vol: +m.volume};
+    }
+    showErr('pm');
+    drawPoly(); drawTop(); drawPath();
+  } catch (e) { showErr('pm', 'Could not reach Polymarket for comparison (' + e.message + ').'); }
+}
+
+function drawTop() {
+  $('price').textContent = usd(st.price);
+  $('ptb').textContent = usd(st.ptb);
+  $('ptbsrc').textContent = st.ptbFrom ? 'From ' + st.ptbFrom : ' ';
+  if (st.price != null && st.ptb != null) {
+    const d = st.price - st.ptb, up = d >= 0;
+    $('move').innerHTML = `<span class="${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${usd(Math.abs(d))} (${(d / st.ptb * 100).toFixed(3)}%)</span> ${up ? 'above' : 'below'} the price to beat`;
+  }
+}
+function tick() {
+  const now = Date.now() / 1000;
+  if (winStart() !== st.start) { newWindow(); return; }
+  const left = Math.max(0, st.start + W - now);
+  const m = Math.floor(left / 60), s = Math.floor(left % 60);
+  $('clock').textContent = m + ':' + String(s).padStart(2, '0');
+  $('next').textContent = 'Ends ' + tm(st.start + W);
+}
+function drawKalshi() {
+  const k = st.k; if (!k) return;
+  const mid = (b, a, l) => !isNaN(b) && !isNaN(a) && a > 0 ? (b + a) / 2 : l;
+  $('kUp').textContent = pct(mid(k.yb, k.ya, k.last));
+  $('kDn').textContent = pct(mid(k.nb, k.na, isNaN(k.last) ? NaN : 1 - k.last));
+  $('kUpBa').textContent = isNaN(k.yb) ? ' ' : `Bid ${pct(k.yb)} · Ask ${pct(k.ya)}`;
+  $('kDnBa').textContent = isNaN(k.nb) ? ' ' : `Bid ${pct(k.nb)} · Ask ${pct(k.na)}`;
+  $('kvol').textContent = (isNaN(k.vol) ? '' : `Contracts traded: ${Math.round(k.vol).toLocaleString('en-US')}. `) + (isNaN(k.last) ? '' : `Last trade ${pct(k.last)} for Up. `) + 'Prices are cents per $1 payout; the big number is halfway between bid and ask.';
+}
+function drawPoly() {
+  const m = st.pm; if (!m) return;
+  $('pUp').textContent = pct(m.up);
+  $('pDn').textContent = pct(m.dn);
+  $('pNote').textContent = (st.pmPtb ? `Its price to beat: ${usd(st.pmPtb)}. ` : '') + (isNaN(m.vol) ? '' : `Traded this window: ${usd(m.vol, 0)}.`);
+}
+function drawTrades() {
+  const min = +$('min').value, t = st.trades.filter(x => x.amt >= min);
+  const tb = $('trades');
+  if (!t.length) tb.innerHTML = '<tr><td colspan="5" class="note">No trades this size yet in this window.</td></tr>';
+  else tb.innerHTML = t.slice(0, 60).map(x => `<tr><td>${esc(tms(x.t))}</td><td><span class="${x.yes ? 'up' : 'down'}">Bought ${x.yes ? 'Up' : 'Down'}</span></td><td class="r">${esc(pct(x.price))}</td><td class="r">${esc(Math.round(x.count).toLocaleString('en-US'))}</td><td class="r">${esc(usd(x.amt, 0))}</td></tr>`).join('');
+  let up = 0, dn = 0;
+  for (const x of t) x.yes ? up += x.amt : dn += x.amt;
+  const tot = up + dn;
+  $('flow').innerHTML = tot ? `<i style="width:${up / tot * 100}%;background:var(--up)"></i><i style="width:${dn / tot * 100}%;background:var(--down)"></i>` : '';
+  $('flowTxt').textContent = tot ? `Money in these trades on Up: ${usd(up, 0)} · on Down: ${usd(dn, 0)}` : ' ';
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+function svgText(x, y, txt, anchor = 'start', cls = 'note') { return `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="12" fill="currentColor" class="${cls}">${esc(txt)}</text>`; }
+function drawPath() {
+  const svg = $('path'), w = svg.clientWidth || 600, h = 240, pl = 8, pr = 74, pt = 14, pb = 24;
+  const pts = st.mins.map(m => ({t: m.t + 60, v: m.cl}));
+  if (st.mins.length) pts.unshift({t: st.start, v: st.mins[0].op});
+  if (st.price != null && pts.length) pts.push({t: Math.min(Date.now() / 1000, st.start + W), v: st.price});
+  if (!pts.length) { svg.innerHTML = svgText(w / 2, h / 2, 'Waiting for prices…', 'middle'); return; }
+  const vals = pts.map(p => p.v).concat(st.ptb ?? []);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.15, 5); lo -= pad; hi += pad;
+  const X = t => pl + (t - st.start) / W * (w - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (h - pt - pb);
+  let out = '';
+  for (let i = 0; i <= 15; i += 5) out += `<line x1="${X(st.start + i * 60)}" x2="${X(st.start + i * 60)}" y1="${pt}" y2="${h - pb}" stroke="var(--line)"/>` + svgText(X(st.start + i * 60), h - 6, tm(st.start + i * 60), i ? 'middle' : 'start');
+  if (st.ptb != null) out += `<line x1="${pl}" x2="${w - pr}" y1="${Y(st.ptb)}" y2="${Y(st.ptb)}" stroke="#ff7a1a" stroke-width="2" stroke-dasharray="6 4"/>` + svgText(w - pr + 6, Y(st.ptb) + 4, usd(st.ptb, 0), 'start', 'acc');
+  const last = pts[pts.length - 1], col = st.ptb == null || last.v >= st.ptb ? 'var(--up)' : 'var(--down)';
+  out += `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${pts.map(p => X(p.t).toFixed(1) + ',' + Y(p.v).toFixed(1)).join(' ')}"/>`;
+  out += pts.map(p => `<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="2.5" fill="${col}"/>`).join('');
+  out += svgText(Math.min(X(last.t) + 6, w - pr + 6), Y(last.v) - 8, usd(last.v, 0), 'start', '');
+  svg.innerHTML = out;
+}
+function rsi(cl, n = 14) {
+  if (cl.length <= n) return null;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = cl[i] - cl[i - 1]; d > 0 ? g += d : l -= d; }
+  g /= n; l /= n;
+  for (let i = n + 1; i < cl.length; i++) { const d = cl[i] - cl[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; }
+  return l === 0 ? 100 : 100 - 100 / (1 + g / l);
+}
+function drawCandles() {
+  const c = st.candles, svg = $('candles');
+  if (!c.length) return;
+  const w = svg.clientWidth || 600, h = 220, pt = 10, pb = 22, pr = 60;
+  let lo = Math.min(...c.map(x => x.lo)), hi = Math.max(...c.map(x => x.hi)); const pad = (hi - lo) * 0.05 || 5; lo -= pad; hi += pad;
+  const bw = (w - pr) / c.length, Y = v => pt + (hi - v) / (hi - lo) * (h - pt - pb);
+  let out = svgText(w - pr + 6, Y(hi - pad) + 10, usd(hi - pad, 0)) + svgText(w - pr + 6, Y(lo + pad), usd(lo + pad, 0));
+  c.forEach((x, i) => {
+    const up = x.cl >= x.op, col = up ? 'var(--up)' : 'var(--down)', cx = i * bw + bw / 2;
+    const live = x.t === st.start;
+    out += `<line x1="${cx}" x2="${cx}" y1="${Y(x.hi)}" y2="${Y(x.lo)}" stroke="${col}"/>`;
+    out += `<rect x="${cx - bw * 0.32}" y="${Y(Math.max(x.op, x.cl))}" width="${bw * 0.64}" height="${Math.max(1.5, Math.abs(Y(x.op) - Y(x.cl)))}" fill="${col}" ${live ? 'stroke="#ff7a1a" stroke-width="2"' : ''}/>`;
+    if (i % 4 === 0) out += svgText(cx, h - 6, tm(x.t), 'middle');
+  });
+  svg.innerHTML = out;
+  const done = c.filter(x => x.t < st.start).slice(-8);
+  $('results').innerHTML = done.map(x => `<span class="chip ${x.cl >= x.op ? 'up' : 'down'}">${esc(tm(x.t))} ${x.cl >= x.op ? 'Up' : 'Down'}</span>`).join('');
+  const ups = done.filter(x => x.cl >= x.op).length;
+  const r = rsi(c.map(x => x.cl));
+  const rng = done.length ? done.reduce((a, x) => a + (x.hi - x.lo), 0) / done.length : 0;
+  $('ind').textContent = `Last ${done.length} finished windows: ${ups} up, ${done.length - ups} down. Average 15-minute range: ${usd(rng, 0)}.` + (r != null ? ` RSI (14 windows): ${r.toFixed(0)}.` : '') + ' Based on Coinbase prices.';
+}
+
+function newWindow() {
+  st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = [];
+  $('win').textContent = `Window ${tm(st.start)} to ${tm(st.start + W)}`;
+  ['kUp', 'kDn', 'pUp', 'pDn'].forEach(id => $(id).textContent = '…');
+  $('trades').innerHTML = '<tr><td colspan="5" class="note">Loading…</td></tr>';
+  tick();
+  loadPrice(); loadMinutes(); loadCandles(); loadKalshi().then(loadKTrades); loadPoly();
+}
+
+$('min').addEventListener('change', drawTrades);
+new ResizeObserver(() => { drawPath(); drawCandles(); }).observe($('path'));
+newWindow();
+setInterval(tick, 250);
+setInterval(loadPrice, 3000);
+setInterval(loadMinutes, 30000);
+setInterval(loadCandles, 60000);
+setInterval(() => loadKalshi().then(loadKTrades), 5000);
+setInterval(loadPoly, 15000);
+setInterval(drawPath, 3000);
+}
+</script>
+</body>
+</html>
