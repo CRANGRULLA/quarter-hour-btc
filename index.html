@@ -332,7 +332,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.15';
+const VERSION = '2026-12-22.16';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -443,7 +443,7 @@ async function loadPoly() {
     }
     showErr('pm');
     drawPoly(); drawTop(); drawPath();
-  } catch (e) { showErr('pm', 'Could not reach Polymarket for comparison (' + e.message + ').'); }
+  } catch (e) { showErr('pm'); if (!st.pm) $('pNote').textContent = "Polymarket didn't load on this device, so its odds aren't shown. Kalshi and your alerts aren't affected."; }
 }
 
 function drawTop() {
