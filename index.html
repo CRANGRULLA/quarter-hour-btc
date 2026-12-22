@@ -133,7 +133,7 @@ const pct = p => p == null || isNaN(p) ? '…' : Math.round(p * 100) + '¢';
 const tm = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 const tms = s => new Date(s * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit'});
 const errs = {};
-const st = {start: 0, price: null, ptb: null, ptbFrom: '', ptbRank: 0, k: null, pm: null, pmPtb: null, mins: [], candles: [], trades: []};
+const st = {start: 0, price: null, ptb: null, ptbFrom: '', ptbRank: 0, k: null, pm: null, pmPtb: null, mins: [], candles: [], trades: [], seen: new Set(), tLast: 0};
 
 function showErr(key, msg) {
   if (msg) errs[key] = msg; else delete errs[key];
@@ -194,15 +194,30 @@ async function loadKalshi() {
 }
 async function loadKTrades() {
   if (!st.k?.ticker) return;
+  const ticker = st.k.ticker, start = st.start;
   try {
-    const d = await getJSON(`${KAL}/markets/trades?ticker=${encodeURIComponent(st.k.ticker)}&min_ts=${st.start}&limit=1000`);
-    st.trades = (d.trades || []).map(x => {
-      const side = String(x.taker_outcome_side || x.taker_side || '').toLowerCase();
-      const yes = side === 'yes';
-      const price = +(yes ? x.yes_price_dollars : x.no_price_dollars);
-      const count = +(x.count_fp ?? x.count);
-      return {t: Date.parse(x.created_time) / 1000, yes, price, count, amt: price * count};
-    }).filter(x => !isNaN(x.amt) && x.t >= st.start).sort((a, b) => b.t - a.t);
+    // Only ask for trades since the newest one already seen, and follow pages so busy windows aren't cut off.
+    const since = Math.max(start, st.tLast - 2);
+    let cursor = '', pages = 0;
+    do {
+      const d = await getJSON(`${KAL}/markets/trades?ticker=${encodeURIComponent(ticker)}&min_ts=${since}&limit=1000` + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (st.start !== start) return;
+      for (const x of d.trades || []) {
+        const id = x.trade_id || (x.created_time + x.count_fp + x.yes_price_dollars);
+        if (st.seen.has(id)) continue;
+        const side = String(x.taker_outcome_side || x.taker_side || '').toLowerCase();
+        const yes = side === 'yes';
+        const price = +(yes ? x.yes_price_dollars : x.no_price_dollars);
+        const count = +(x.count_fp ?? x.count);
+        const t = Date.parse(x.created_time) / 1000;
+        if (isNaN(price * count) || t < start) continue;
+        st.seen.add(id);
+        st.trades.push({t, yes, price, count, amt: price * count});
+        if (t > st.tLast) st.tLast = t;
+      }
+      cursor = d.cursor || '';
+    } while (cursor && ++pages < 10);
+    st.trades.sort((a, b) => b.t - a.t);
     showErr('kt');
     drawTrades();
   } catch (e) { showErr('kt', 'Could not load Kalshi trades (' + e.message + ').'); }
@@ -320,7 +335,7 @@ function drawCandles() {
 }
 
 function newWindow() {
-  st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = [];
+  st.start = winStart(); st.ptb = null; st.ptbFrom = ''; st.ptbRank = 0; st.k = null; st.pm = null; st.pmPtb = null; st.mins = []; st.trades = []; st.seen = new Set(); st.tLast = 0;
   $('win').textContent = `Window ${tm(st.start)} to ${tm(st.start + W)}`;
   ['kUp', 'kDn', 'pUp', 'pDn'].forEach(id => $(id).textContent = '…');
   $('trades').innerHTML = '<tr><td colspan="5" class="note">Loading…</td></tr>';
