@@ -113,7 +113,7 @@ button,summary,select{touch-action:manipulation}
   select{font-size:16px;min-height:44px}
   summary{min-height:44px;display:flex;align-items:center}
   .scroll{-webkit-overflow-scrolling:touch}
-  #alertsOn{width:100%;margin-top:8px}
+  #alertsOn{width:100%;margin-top:8px}#alertsState{display:block;margin-top:6px}
 }
 @media(max-width:360px){.tabs button{font-size:12px}.odd .num{font-size:26px}}
 </style>
@@ -153,7 +153,8 @@ button,summary,select{touch-action:manipulation}
       </div>
       <div class="row" style="margin:10px 0 0">
         <span class="note">Paper only: pretend $10 trades after fees. Not real money, and no alert is a sure thing.</span>
-        <button type="button" id="alertsOn">Turn on alert sounds</button>
+        <button type="button" id="alertsOn">Turn on alerts</button>
+        <span class="note" id="alertsState" aria-live="polite"></span>
       </div>
     </section>
     <section class="nowR">
@@ -300,6 +301,7 @@ button,summary,select{touch-action:manipulation}
     <ul class="note" id="ruleLog" style="padding-left:18px">
       <li><b>Dec 22, 2026, version 2026-12-22.5: rules v1 start.</b> Buy: gap after the fee at least your setting for 3 seconds; fill 5 seconds later at the ask, whatever the price. Sell: the bid within 1¢ of the fair chance, or the fair chance 15+ points below the buy's. Otherwise held to the result. One buy per side per window.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.7: rules v2, at your request.</b> (1) A buy is skipped and logged when, at the fill, the gap after the fee no longer clears your setting. (2) A sell needs the bid after Kalshi's fee to be at least the fair chance and more than was paid with fees, checked again at the fill; if it no longer makes money there, the sell is skipped and logged and the trade is held. (3) The fair chance moving on its own no longer sells: the 15-point rule is gone, and a fading buy reason is logged as "buy reason gone". (4) After a skipped buy, up to 3 buy alerts per side per window. (5) Each finished trade is split into price move, fill delay, spread and fees. Alerts from v1 keep their label and results, and the tables show v2 separately.</li>
+      <li><b>Dec 22, 2026, version 2026-12-22.14: alert delivery only.</b> A Turn on alerts button and a line that shows whether alerts are on for this device, and notifications that work in the iPhone home-screen app. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.13: phone version only.</b> The page can be added to a phone's home screen as an app, and the phone layout has bigger buttons and tabs. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.10 and .11: layout only.</b> The page was made simpler, with extras moved into tabs. No alert or test rule changed.</li>
@@ -316,7 +318,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.13';
+const VERSION = '2026-12-22.14';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -762,14 +764,38 @@ function beep(hi) {
   if (!soundOn || !audioCtx) return;
   try { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = hi ? 880 : 520; g.gain.value = 0.12; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.25); } catch {}
 }
-function notify(title, body) { try { if ('Notification' in window && Notification.permission === 'granted') new Notification(title, {body, tag: 'qhb'}); } catch {} }
+// Phones (iPhone home-screen apps above all) only show notifications through a service worker.
+let swReg = null;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+async function notify(title, body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
+    const opt = {body, tag: 'qhb', icon: 'icon-192.png', badge: 'icon-192.png'};
+    if (reg && reg.showNotification) await reg.showNotification(title, opt); else new Notification(title, opt);
+  } catch {}
+}
+function drawAlertsState() {
+  const has = 'Notification' in window, perm = has ? Notification.permission : 'none';
+  let t;
+  if (isIOS && !isStandalone()) t = 'On iPhone, notifications only work from the home-screen app. Add this page to your home screen, open it from there, then tap Turn on alerts.';
+  else if (!has) t = 'This browser can\'t show notifications. Sound alerts still work while the page is open.';
+  else if (perm === 'granted') t = `Alerts on this device: notifications on, sound ${soundOn ? 'on' : 'off until you tap the button'}.` + (isIOS ? ' They only come while the app is open on screen.' : ' They only come while this page is open.');
+  else if (perm === 'denied') t = isIOS ? 'Notifications are blocked for this app. Turn them on in Settings > Notifications > QH BTC, then tap the button again.' : 'Notifications are blocked for this site in your browser settings. Sound alerts still work.';
+  else t = 'Alerts are off on this device. Tap Turn on alerts.';
+  $('alertsState').textContent = t;
+  $('alertsOn').textContent = perm === 'granted' && soundOn ? 'Send a test alert' : 'Turn on alerts';
+}
 $('alertsOn').addEventListener('click', async () => {
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); soundOn = true; } catch {}
-  let note = 'Sound on.';
-  if ('Notification' in window) { try { const r = await Notification.requestPermission(); note += r === 'granted' ? ' Notifications on.' : ' Notifications off in this browser.'; } catch {} }
-  else note += ' No notifications in this browser.';
-  $('alertsOn').textContent = note.replace(' Notifications on.', ' Alerts on.'); beep(true);
+  if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch {} }
+  beep(true);
+  await notify('Quarter Hour BTC', 'Alerts are on for this device. Paper only.');
+  drawAlertsState();
 });
+drawAlertsState();
 function kFlow60() {
   const now = Date.now() / 1000; let u = 0, d = 0;
   for (const x of st.trades) if (now - x.t <= 60) x.yes ? u += x.amt : d += x.amt;
