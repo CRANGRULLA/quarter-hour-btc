@@ -8,7 +8,7 @@ const ALLOWED_ORIGIN = 'https://crangrulla.github.io';
 const SITE = ALLOWED_ORIGIN + '/quarter-hour-btc/';
 const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const KRAKEN = 'https://api.kraken.com/0/public';
-const W = 900, RULES = 'v2', GAP_DEFAULT = 0.08, MAX_TRADES = 500, MAX_SUBS = 10;
+const W = 900, RULES = 'v3', GAP_DEFAULT = 0.08, MAX_TRADES = 500, MAX_SUBS = 10;
 
 const cors = {
   'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
@@ -79,7 +79,7 @@ async function shared(request, env, url) {
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
   if (p === '/shared/state' && request.method === 'GET') {
     const [trades, status, gap, vapid, subs] = await Promise.all([get(env, 'trades', []), get(env, 'status', null), get(env, 'gap', GAP_DEFAULT), vapidKeys(env), get(env, 'subs', [])]);
-    return json({ok: true, setup, trades: trades.slice(-300), status, gap, vapid: vapid.pub, devices: subs.length, now: now()});
+    return json({ok: true, setup, trades: trades.slice(-300), status, gap, vapid: vapid.pub, devices: subs.length, rules: RULES, now: now()});
   }
   if (request.method !== 'POST') return json({error: 'method'}, 405);
   if (p === '/shared/subscribe') {
@@ -197,6 +197,7 @@ async function runCheck(env) {
   const reasons = (s, side, kind, extra) => {
     const f = s.fs(side), q = sideQ(side, s.k), r = [];
     r.push(`Fair chance of ${NM(side)}: ${Math.round(f * 100)}%. Bitcoin ${usd(s.price)} is ${usd(Math.abs(s.price - s.k.ptb))} ${s.price >= s.k.ptb ? 'above' : 'below'} the price to beat ${usd(s.k.ptb)} with ${Math.floor(s.left / 60)}:${String(Math.floor(s.left % 60)).padStart(2, '0')} left.`);
+    if (kind === 'buy') r.push('The gap held on 2 of your relay\'s checks in a row, about a minute apart. Buy and hold: this paper trade is held until Kalshi settles the window.');
     if (kind === 'buy') r.push(`Kalshi asks ${pct(q.ask)} for ${NM(side)}. Gap ${Math.round((f - q.ask) * 100)}¢, minus about ${(0.07 * q.ask * (1 - q.ask) * 100).toFixed(1)}¢ fee per contract = ${Math.round((f - q.ask - 0.07 * q.ask * (1 - q.ask)) * 100)}¢. Your setting is ${Math.round(gap * 100)}¢.`);
     else r.push(`Kalshi bid for ${NM(side)}: ${pct(q.bid)}. ${extra}`);
     r.push(`Checked by your relay (once a minute), with ${src === 'coinbase' ? 'Coinbase' : 'Kraken'} Bitcoin prices.`);
@@ -211,28 +212,13 @@ async function runCheck(env) {
   else if (cur && cur.inP != null && cur.outP == null) {
     const c = 10 / cur.inP, q = sideQ(cur.side, s.k), f = s.fs(cur.side), b = q.bid;
     const net = b > 0 ? b - perFee(c, b) : 0, cost = cur.inP + perFee(c, cur.inP);
-    if (b > 0 && net >= f && net > cost) {
-      // A sell needs the executable bid after Kalshi's fee to beat both the fair chance and what was paid.
-      const why = `Sell opportunity: selling at the ${pct(b)} bid nets ${(net * 100).toFixed(1)}¢ a contract after the fee. That's at least the ${Math.round(f * 100)}% fair chance of a $1 payout, and more than the ${(cost * 100).toFixed(1)}¢ paid with fees.`;
-      cur.sellT = now(); cur.sellWhy = reasons(s, cur.side, 'sell', why); changed = true;
-      await pushAll(env, {title: `Sell alert: ${NM(cur.side)} (paper)`, body: why, tag: 'qhb'});
-      // Paper sell fills 5 seconds later, and only if it still makes money after both fees.
-      await sleep(5000);
-      const s2 = await sample().catch(() => null);
-      if (s2) {
-        const fp = fillPrice(cur.side, 'sell', c, s2.k), net2 = fp.p - perFee(c, fp.p);
-        if (net2 > cost) { cur.outP = fp.p; cur.outThin = fp.thin; cur.outT = now(); cur.midOut = midOf(sideQ(cur.side, s2.k)); }
-        else {
-          (cur.sellSkips = cur.sellSkips || []).push({t: now(), alertT: cur.sellT, alertWhy: cur.sellWhy, why: `Profit gone at fill: the bid was ${pct(fp.p)}${fp.thin ? ' (1¢ taken off for a thin book)' : ''}, which nets ${(net2 * 100).toFixed(1)}¢ after the fee, not more than the ${(cost * 100).toFixed(1)}¢ paid with fees. Still holding.`});
-          cur.sellT = null; cur.sellWhy = null;
-        }
-      } else { cur.sellT = null; cur.sellWhy = null; }
-    } else {
+    // Rules v3: buy and hold. No sell alerts; every filled trade is held to Kalshi's result.
+    {
       // The buy's reason fading is logged once, but it isn't a sell.
       const ask = q.ask, gapNow = f - ask - 0.07 * ask * (1 - ask);
       if (!cur.invalidT && ask > 0 && gapNow < cur.gapSet) {
         cur.invalidT = now(); changed = true;
-        cur.invalidWhy = `Buy reason no longer holds: fair chance ${Math.round(f * 100)}%, Kalshi asks ${pct(ask)}, a gap of ${Math.round(gapNow * 100)}¢ after the fee, below your ${Math.round(cur.gapSet * 100)}¢ setting. Not a sell: selling at the ${pct(b)} bid would net ${(net * 100).toFixed(1)}¢ against ${(cost * 100).toFixed(1)}¢ paid.`;
+        cur.invalidWhy = `Buy reason no longer holds: fair chance ${Math.round(f * 100)}%, Kalshi asks ${pct(ask)}, a gap of ${Math.round(gapNow * 100)}¢ after the fee, below your ${Math.round(cur.gapSet * 100)}¢ setting. Still holding to the result. Selling at the ${pct(b)} bid would net ${(net * 100).toFixed(1)}¢ against ${(cost * 100).toFixed(1)}¢ paid.`;
       }
     }
   } else if (s && !cur) {
@@ -250,11 +236,18 @@ async function runCheck(env) {
       if (!x) { sides = []; break; }
       s = x; sides = sides.filter(side => okSide(s, side));
     }
+    // Rules v3: the gap must also have held on your relay's previous check, about a minute earlier, for the same side.
+    const pend = await get(env, 'pend', null);
+    const confirmed = sides.filter(side => pend && pend.start === start && pend.side === side && now() - pend.at <= 150);
+    if (sides.length && !confirmed.length) { await put(env, 'pend', {start, side: sides[0], at: now()}); sides = []; }
+    else if (!sides.length && pend) await put(env, 'pend', null);
+    else sides = confirmed;
     if (sides.length) {
+      await put(env, 'pend', null);
       const side = sides[0], q = sideQ(side, s.k), f = s.fs(side), t = now();
       const e = {id: Math.round(t * 1000), rules: RULES, src: 'shared', start, side, buyT: t, askAtAlert: q.ask, bidAtAlert: q.bid, midAlert: midOf(q), fairIn: +f.toFixed(3), gapSet: gap, buyWhy: reasons(s, side, 'buy'), inP: null, sellT: null, outP: null, held: false, missed: false, skipped: false, result: null};
       trades.push(e); changed = true;
-      await pushAll(env, {title: `Buy alert: ${NM(side)} (paper)`, body: `Kalshi ${pct(q.ask)} vs fair ${Math.round(f * 100)}%. Checks the price again in 5 seconds.`, tag: 'qhb'});
+      await pushAll(env, {title: `Buy and hold: ${NM(side)} (paper)`, body: `Kalshi ${pct(q.ask)} vs fair ${Math.round(f * 100)}%. The gap held on 2 checks in a row. Hold until this window ends; no sell alert will come.`, tag: 'qhb'});
       // Paper buy fills 5 seconds after the alert, and only if the edge still clears your setting at that price.
       await sleep(5000);
       const s2 = await sample().catch(() => null);
