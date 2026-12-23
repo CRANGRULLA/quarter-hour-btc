@@ -44,7 +44,7 @@ export default {
     });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runCheck(env).catch(async e => { try { await put(env, 'status', {at: now(), err: String(e && e.message || e)}); } catch {} }));
+    ctx.waitUntil(runCheck(env).catch(async e => { try { const p = await get(env, 'status', {}) || {}; await put(env, 'status', {at: now(), err: String(e && e.message || e), tally: p.tally}); } catch {} }));
   },
 };
 
@@ -206,6 +206,19 @@ async function runCheck(env) {
   };
 
   let s = await sample(), note = '';
+  // What this check saw, so the page can show the relay is alive and how close a signal came.
+  const prev = await get(env, 'status', {}) || {};
+  const day = new Date(t0 * 1000).toLocaleDateString('en-US', {timeZone: 'America/Los_Angeles'});
+  const tally = prev.tally && prev.tally.d === day ? prev.tally : {d: day, checks: 0, once: 0, buys: 0, sells: 0, best: null};
+  tally.checks++;
+  let best = null, stage = '';
+  if (s) for (const side of ['up', 'down']) {
+    const q = sideQ(side, s.k), p = q.ask;
+    if (!(p > 0)) continue;
+    const edge = s.fs(side) - p - 0.07 * p * (1 - p);
+    if (!best || edge > best.edge) best = {side, edge: +edge.toFixed(3), ask: p, fair: +s.fs(side).toFixed(3), left: Math.round(s.left)};
+  }
+  if (best && (!tally.best || best.edge > tally.best.edge)) tally.best = {...best, at: now()};
   if (!s) note = 'No Kalshi market or price to beat for this window yet.';
   const cur = s && trades.find(e => e.start === start && e.outP == null && !e.held && !e.missed && !e.skipped);
   if (cur && cur.inP == null) { cur.missed = true; changed = true; } // a buy left unfilled by an earlier run that stopped early
@@ -216,6 +229,7 @@ async function runCheck(env) {
       // A sell needs the executable bid after Kalshi's fee to beat both the fair chance and what was paid.
       const why = `Sell opportunity: selling at the ${pct(b)} bid nets ${(net * 100).toFixed(1)}¢ a contract after the fee. That's at least the ${Math.round(f * 100)}% fair chance of a $1 payout, and more than the ${(cost * 100).toFixed(1)}¢ paid with fees.`;
       cur.sellT = now(); cur.sellWhy = reasons(s, cur.side, 'sell', why); changed = true;
+      tally.sells++;
       await pushAll(env, {title: `Sell alert: ${NM(cur.side)} (paper)`, body: why, tag: 'qhb'});
       // Paper sell fills 5 seconds later, and only if it still makes money after both fees.
       await sleep(5000);
@@ -254,11 +268,13 @@ async function runCheck(env) {
     // Rules v4: the signal must also have been approved on your relay's previous check, about a minute earlier, for the same side.
     const pend = await get(env, 'pend', null);
     const confirmed = sides.filter(side => pend && pend.start === start && pend.side === side && now() - pend.at <= 150);
+    if (sides.length) tally.once++;
+    stage = sides.length ? (confirmed.length ? 'confirmed' : 'first') : (s.left <= 90 || s.left >= W - 60 ? 'timing' : 'gap');
     if (sides.length && !confirmed.length) { await put(env, 'pend', {start, side: sides[0], at: now()}); sides = []; }
     else if (!sides.length && pend) await put(env, 'pend', null);
     else sides = confirmed;
     if (sides.length) {
-      await put(env, 'pend', null);
+      await put(env, 'pend', null); tally.buys++;
       const side = sides[0], q = sideQ(side, s.k), f = s.fs(side), t = now();
       const e = {id: Math.round(t * 1000), rules: RULES, src: 'shared', start, side, buyT: t, askAtAlert: q.ask, bidAtAlert: q.bid, midAlert: midOf(q), fairIn: +f.toFixed(3), gapSet: gap, buyWhy: reasons(s, side, 'buy'), inP: null, sellT: null, outP: null, held: false, missed: false, skipped: false, result: null};
       trades.push(e); changed = true;
@@ -278,7 +294,8 @@ async function runCheck(env) {
     }
   }
   if (changed) await put(env, 'trades', trades.slice(-MAX_TRADES));
-  await put(env, 'status', {at: now(), src, note, ticker: s ? s.k.ticker : null});
+  if (!stage && cur) stage = 'holding';
+  await put(env, 'status', {at: now(), src, note, ticker: s ? s.k.ticker : null, best, stage, gap, tally});
 }
 
 // ---------- web push (VAPID, aes128gcm), using only the Worker's built-in crypto ----------

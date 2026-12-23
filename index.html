@@ -317,6 +317,7 @@ button,summary,select{touch-action:manipulation}
       <li><b>Dec 22, 2026, version 2026-12-22.15: shared checker, at your request.</b> When a device is connected with your sync key, your Cloudflare relay makes the paper trades instead of the page, so every device shows the same list, and it sends phone alerts with the app closed. Same rules v2 buy and sell math and the same gap setting. What differs: the relay checks once a minute instead of every second; a buy needs the gap to hold on 3 checks 2 seconds apart (the page uses 3 one-second checks); fills are still checked 5 seconds after the alert. It uses Coinbase prices like the page, and Kraken only if Coinbase can't be reached from Cloudflare, and each trade says which. Shared trades are marked "relay" in the log. Devices that aren't connected work as before.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.18: rules v3, at your request.</b> (1) Buy and hold: sell alerts are off, and every filled paper trade is held to Kalshi's result. (2) Fewer false alarms: a buy alert needs the gap after the fee to last a full minute on this page, or to show on 2 of your relay's once-a-minute checks in a row (each check still samples 3 times, 2 seconds apart). Buy fills, the gap setting, the fees and the skip-at-fill rule are unchanged. Trades made under v1 and v2 keep their old results, and the exit test on past windows keeps its own entry rule and exit plans as before.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.19: rules v4, at your request, replacing v3.</b> Buy alerts no longer say to hold until the window ends. A buy alert still needs to be approved twice: on 2 of your relay's checks in a row, about a minute apart (on this page alone, the gap must last a full minute). After a buy, the relay keeps watching and sends a separate sell alert when the v2 exit rule says to sell: the bid after Kalshi's fee is at least the fair chance and more than what was paid, checked again at the fill. Otherwise the trade is held to Kalshi's result. Buy fills, the gap setting, fees and the skip-at-fill rule are unchanged. Any trades made under v3 keep their results.</li>
+      <li><b>Dec 23, 2026, version 2026-12-23.20: display only.</b> The relay now saves what each check saw (the closest gap, whether a signal was approved once) and a count for the day, and the page shows them under No alert right now. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.14: alert delivery only.</b> A Turn on alerts button and a line that shows whether alerts are on for this device, and notifications that work in the iPhone home-screen app. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.13: phone version only.</b> The page can be added to a phone's home screen as an app, and the phone layout has bigger buttons and tabs. No alert or test rule changed.</li>
       <li><b>Dec 22, 2026, version 2026-12-22.12: exit test only, at your request.</b> The exit test also runs a second buy rule that skips buys under 25¢ (the ask at the signal and the price at the fill must both be 25¢ or more), from the same windows and prices, shown beside the current rule. The live alerts did not change. The CSV now has a buy_rule column.</li>
@@ -334,7 +335,7 @@ const CB = 'https://api.exchange.coinbase.com/products/BTC-USD';
 const GAMMA = 'https://gamma-api.polymarket.com/events/slug/';
 const KAL = 'https://kalshi-relay.cpleitez90.workers.dev'; // his Cloudflare relay to Kalshi's public API
 const W = 900;
-const VERSION = '2026-12-22.19';
+const VERSION = '2026-12-23.20';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = (n, d = 2) => n == null || isNaN(n) ? '…' : '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -1033,7 +1034,16 @@ function sharedTick() {
     if (S && S.err) showAlert('Your relay hit a problem', S.err, [], false);
     else if (SYNC.state.rules !== RULES) showAlert('Your relay still runs the old alert rules', 'Paste the new Worker code into Cloudflare and deploy it to get the 2-check buy alerts.', [], false);
     else if (!S || now - S.at > 180) showAlert('Your relay has not checked lately', S ? `Last check ${tms(S.at)}. In Cloudflare, check that the Worker has a Cron trigger set to every minute.` : 'No check yet. In Cloudflare, add a Cron trigger set to every minute.', [], false);
-    else showAlert('No alert right now', `Your relay checks once a minute for a gap of ${g}¢ or more after fees, approved on 2 checks in a row. Last check ${tms(S.at)}.`, [], false);
+    else {
+      // What the relay's latest check saw, and today's count, so a quiet stretch can be told apart from a broken relay.
+      const B = S.best, T = S.tally, lines = [];
+      if (B) lines.push(`Closest at the last check: ${NM(B.side)} at ${pct(B.ask)} against a ${Math.round(B.fair * 100)}% fair chance, a gap of ${Math.round(B.edge * 100)}¢ after the fee (needs ${g}¢).`);
+      if (S.stage === 'first') lines.push('Approved once at the last check. A buy alert comes if the next check approves it too.');
+      else if (S.stage === 'timing') lines.push('No buys in the first minute or the last 90 seconds of a window.');
+      if (T) lines.push(`Today: ${T.checks} check${T.checks === 1 ? '' : 's'}, approved once ${T.once} time${T.once === 1 ? '' : 's'}, ${T.buys} buy alert${T.buys === 1 ? '' : 's'}, ${T.sells} sell alert${T.sells === 1 ? '' : 's'}.` + (T.best ? ` Biggest gap today: ${Math.round(T.best.edge * 100)}¢ on ${NM(T.best.side)} at ${tms(T.best.at)}.` : ''));
+      const close = B ? ` Closest: ${NM(B.side)} ${Math.round(B.edge * 100)}¢ (needs ${g}¢).` : '';
+      showAlert(S.stage === 'first' ? 'Approved once, checking again' : 'No alert right now', `Your relay checks once a minute for a gap of ${g}¢ or more after fees, approved on 2 checks in a row. Last check ${tms(S.at)}.${close}`, lines, S.stage === 'first');
+    }
   }
 }
 async function syncFetch(path, body) {
